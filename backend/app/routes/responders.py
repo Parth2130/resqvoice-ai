@@ -12,10 +12,15 @@ router = APIRouter(prefix="/api/responders", tags=["Responders"])
 
 
 def serialize_responder(resp: Responder) -> ResponderOut:
+    active_count = sum(
+        1 for a in (resp.assignments or []) if a.status in ("Pending", "Accepted", "Responding", "On Scene")
+    )
+    completed_count = sum(1 for a in (resp.assignments or []) if a.status == "Resolved")
     return ResponderOut(
         id=resp.id,
         user_id=resp.user_id,
         badge_number=resp.badge_number,
+        organization=resp.organization,
         unit_name=resp.unit_name,
         specialization=resp.specialization,
         station_name=resp.station_name,
@@ -24,8 +29,12 @@ def serialize_responder(resp: Responder) -> ResponderOut:
         longitude=resp.longitude,
         availability_status=resp.availability_status,
         is_verified=resp.is_verified,
+        is_active=resp.user.is_active if resp.user else True,
         full_name=resp.user.full_name if resp.user else None,
         phone=resp.user.phone if resp.user else None,
+        email=resp.user.email if resp.user else None,
+        active_assignments_count=active_count,
+        completed_assignments_count=completed_count,
     )
 
 
@@ -34,7 +43,7 @@ def list_responders(
     current_user: User = Depends(require_roles("ADMIN", "RESPONDER")),
     db: Session = Depends(get_db),
 ):
-    q = db.query(Responder).options(joinedload(Responder.user))
+    q = db.query(Responder).options(joinedload(Responder.user), joinedload(Responder.assignments))
     if current_user.role == "RESPONDER":
         q = q.filter(Responder.user_id == current_user.id)
     rows = q.order_by(Responder.id.asc()).all()
@@ -50,7 +59,7 @@ def update_my_availability(
 ):
     resp = (
         db.query(Responder)
-        .options(joinedload(Responder.user))
+        .options(joinedload(Responder.user), joinedload(Responder.assignments))
         .filter(Responder.user_id == responder_user.id)
         .first()
     )
@@ -80,7 +89,7 @@ def verify_responder(
 ):
     resp = (
         db.query(Responder)
-        .options(joinedload(Responder.user))
+        .options(joinedload(Responder.user), joinedload(Responder.assignments))
         .filter(Responder.id == responder_id)
         .first()
     )

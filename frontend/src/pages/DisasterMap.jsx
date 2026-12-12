@@ -6,14 +6,14 @@ import { fetchPublicMapIncidents, fetchResources } from "../services/mapService"
 
 const CATEGORIES = [
   "All",
-  "Flood / Flash Flooding",
-  "Fire / Wildfire",
-  "Earthquake / Building Collapse",
-  "Landslide / Rockfall",
-  "Cyclone / High Gale",
-  "Severe Road Accident",
-  "Mass Medical Emergency",
-  "Other Disaster Distress",
+  "Fire",
+  "Flood",
+  "Road Accident",
+  "Medical Emergency",
+  "Building Collapse",
+  "Natural Disaster",
+  "Missing Person",
+  "Other Emergency",
 ];
 
 const PRIORITIES = ["All", "Critical", "High", "Medium", "Low"];

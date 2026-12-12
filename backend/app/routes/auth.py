@@ -1,4 +1,6 @@
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, status
+import jwt
 from sqlalchemy.orm import Session
 
 from app.config.settings import get_settings
@@ -11,11 +13,13 @@ from app.middleware.authentication import (
     init_firebase_admin,
     verify_password,
 )
-from app.middleware.authorization import record_audit_log
+from app.middleware.authorization import rate_limiter, record_audit_log
 from app.schemas.user import (
     AuthResponse,
     FCMTokenRequest,
     FirebaseSyncRequest,
+    ForgotPasswordRequest,
+    ResetPasswordRequest,
     UserLoginRequest,
     UserOut,
     UserRegisterRequest,
@@ -50,6 +54,12 @@ def register(payload: UserRegisterRequest, request: Request, db: Session = Depen
             detail="Password is required for registration.",
         )
 
+    if payload.confirm_password is not None and payload.password != payload.confirm_password:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password and confirmation password do not match.",
+        )
+
     email = payload.email.lower().strip()
     existing = db.query(User).filter(User.email == email).first()
     if existing:
@@ -71,14 +81,16 @@ def register(payload: UserRegisterRequest, request: Request, db: Session = Depen
     db.flush()
 
     if payload.role == "RESPONDER":
-        badge = payload.badge_number or f"RQV-UNIT-{user.id:04d}"
+        badge = (payload.responder_id or payload.badge_number or f"RQV-UNIT-{user.id:04d}").strip()
         if db.query(Responder).filter(Responder.badge_number == badge).first():
-            raise HTTPException(status_code=409, detail="Badge number already registered.")
+            raise HTTPException(status_code=409, detail="Responder ID / badge number already registered.")
+        org = (payload.organization or "Municipal Emergency Services").strip()
         db.add(
             Responder(
                 user_id=user.id,
                 badge_number=badge,
-                unit_name=payload.unit_name or f"{payload.full_name} Response Unit",
+                organization=org,
+                unit_name=payload.unit_name or f"{org} — {payload.full_name.strip()}",
                 specialization=payload.specialization or "General Response",
                 station_name=payload.station_name or "Regional Command Station",
                 city=payload.city or "Pune",
@@ -112,6 +124,9 @@ def login(payload: UserLoginRequest, request: Request, db: Session = Depends(get
             detail="Local password login is disabled in production. Use Firebase Authentication.",
         )
 
+    client_ip = request.client.host if request.client else "unknown"
+    rate_limiter.check(f"login:{client_ip}", 30, 60)
+
     email = payload.email.lower().strip()
     user = db.query(User).filter(User.email == email).first()
     if not user or not verify_password(payload.password, user.password_hash):
@@ -135,6 +150,89 @@ def login(payload: UserLoginRequest, request: Request, db: Session = Depends(get
 
     token = create_dev_jwt(user)
     return AuthResponse(access_token=token, auth_mode="dev_local", user=UserOut.model_validate(user))
+
+
+@router.post("/forgot-password")
+def forgot_password(payload: ForgotPasswordRequest, request: Request, db: Session = Depends(get_db)):
+    settings = get_settings()
+    if not settings.dev_local_auth_enabled:
+        return {
+            "status": "firebase_managed",
+            "message": "Password reset is handled through Firebase Authentication email recovery.",
+        }
+
+    email = payload.email.lower().strip()
+    user = db.query(User).filter(User.email == email).first()
+    if not user:
+        # Prevent account enumeration
+        return {
+            "status": "requested",
+            "message": "If an account exists for that email, recovery instructions are ready.",
+            "dev_reset_token": None,
+        }
+
+    now = datetime.now(timezone.utc)
+    reset_token = jwt.encode(
+        {
+            "sub": str(user.id),
+            "purpose": "password_reset",
+            "iat": int(now.timestamp()),
+            "exp": int((now + timedelta(minutes=20)).timestamp()),
+        },
+        settings.SECRET_KEY,
+        algorithm="HS256",
+    )
+    record_audit_log(
+        db=db,
+        actor=user,
+        action="PASSWORD_RESET_REQUESTED",
+        target_type="user",
+        target_id=str(user.id),
+        request=request,
+    )
+    db.commit()
+
+    return {
+        "status": "requested",
+        "message": "Password recovery token generated (development mode; configure SMTP/Firebase in production).",
+        "dev_reset_token": reset_token if settings.ENVIRONMENT.lower() != "production" else None,
+    }
+
+
+@router.post("/reset-password")
+def reset_password(payload: ResetPasswordRequest, request: Request, db: Session = Depends(get_db)):
+    settings = get_settings()
+    if not settings.dev_local_auth_enabled:
+        raise HTTPException(
+            status_code=403,
+            detail="Local password reset is disabled in production; use Firebase Authentication.",
+        )
+    if payload.new_password != payload.confirm_password:
+        raise HTTPException(status_code=400, detail="Passwords do not match.")
+
+    try:
+        decoded = jwt.decode(payload.reset_token, settings.SECRET_KEY, algorithms=["HS256"])
+        if decoded.get("purpose") != "password_reset":
+            raise HTTPException(status_code=400, detail="Invalid reset token.")
+        uid = int(decoded["sub"])
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid or expired password reset token.")
+
+    user = db.query(User).filter(User.id == uid).first()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found.")
+
+    user.password_hash = hash_password(payload.new_password)
+    record_audit_log(
+        db=db,
+        actor=user,
+        action="PASSWORD_RESET_COMPLETED",
+        target_type="user",
+        target_id=str(user.id),
+        request=request,
+    )
+    db.commit()
+    return {"status": "reset_complete", "message": "Password updated successfully. You may now sign in."}
 
 
 @router.post("/firebase-sync", response_model=UserOut)

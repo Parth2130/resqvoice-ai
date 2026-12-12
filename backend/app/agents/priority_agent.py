@@ -1,4 +1,4 @@
-from typing import List, Literal, Optional
+from typing import List, Optional, Tuple
 from pydantic import BaseModel, Field
 
 from app.agents.gemini_client import call_gemini_structured
@@ -10,19 +10,19 @@ from app.agents.schemas import (
 
 
 class _PriorityLLM(BaseModel):
-    recommended_priority: Literal["Critical", "High", "Medium", "Low"]
+    recommended_priority: str
     reason: str
     extracted_evidence: List[str] = Field(default_factory=list)
     missing_information: List[str] = Field(default_factory=list)
     confidence: Optional[float] = Field(default=None, ge=0.0, le=1.0)
 
 
-PRIORITY_RANK = {"Low": 1, "Medium": 2, "High": 3, "Critical": 4}
+PRIORITY_RANK = {"Unassessed": 0, "Low": 1, "Medium": 2, "High": 3, "Critical": 4}
 
 SYSTEM_PROMPT = """You are Agent 3 (Priority Assistant) of ResQVoice AI.
-Recommend an operational priority (Critical, High, Medium, Low) based ONLY on reported evidence.
+Recommend an operational priority (Critical, High, Medium, Low, or Unassessed) based ONLY on reported evidence.
 Never treat your recommendation as an authoritative emergency diagnosis or final triage decision.
-Clearly state evidence, missing information, and give a calibrated confidence (0.0-1.0) only if evidence supports it."""
+Clearly state evidence, risk indicators, missing information, and give a calibrated confidence (0.0-1.0)."""
 
 
 def evaluate_deterministic_rules(
@@ -49,7 +49,7 @@ def evaluate_deterministic_rules(
         rules.append("RULE_LIFE_SAFETY_KEYWORD: High-risk life-safety indicator mentioned in report.")
         floor_priority = "Critical"
 
-    if category in ("Earthquake / Building Collapse", "Mass Medical Emergency") and reporter_severity == "Critical":
+    if category in ("Building Collapse", "Fire", "Medical Emergency") and reporter_severity == "Critical":
         rules.append("RULE_SEVERE_CATEGORY_MATCH: High-impact category combined with Critical reporter severity.")
         floor_priority = "Critical"
 
@@ -81,6 +81,7 @@ def run_priority_agent(
         status = reporting_output.status if reporting_output.status != "completed" else classification_output.status
         return PriorityAgentOutput(
             status=status,
+            recommended_priority="Unassessed",
             deterministic_rules_triggered=rules,
             error_message=err,
         )
@@ -103,15 +104,16 @@ def run_priority_agent(
     if not res.ok:
         return PriorityAgentOutput(
             status=res.status,
+            recommended_priority="Unassessed",
             deterministic_rules_triggered=rules,
             error_message=res.error,
         )
 
     data: _PriorityLLM = res.data
-    rec = data.recommended_priority
+    rec = data.recommended_priority if data.recommended_priority in PRIORITY_RANK else "Unassessed"
     reason = data.reason
-    if floor_priority and PRIORITY_RANK[floor_priority] > PRIORITY_RANK[rec]:
-        rec = floor_priority  # Deterministic floor escalation
+    if floor_priority and PRIORITY_RANK[floor_priority] > PRIORITY_RANK.get(rec, 0):
+        rec = floor_priority
         reason = f"{reason} (Escalated to {floor_priority} by deterministic safety rules.)"
 
     combined_missing = list(

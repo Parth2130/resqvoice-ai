@@ -2,11 +2,12 @@ from typing import Any, List, Literal, Optional
 from pydantic import BaseModel, Field
 
 
-PriorityLevel = Literal["Critical", "High", "Medium", "Low"]
+PriorityLevel = Literal["Critical", "High", "Medium", "Low", "Unassessed"]
+AgentStatusType = Literal["completed", "demo_fallback", "unavailable", "error"]
 
 
 class ReportingAgentOutput(BaseModel):
-    status: Literal["completed", "unavailable", "error"]
+    status: AgentStatusType
     language_detected: str = "en"
     translated_english_summary: Optional[str] = None
     audio_transcript: Optional[str] = None
@@ -17,7 +18,7 @@ class ReportingAgentOutput(BaseModel):
 
 
 class ClassificationAgentOutput(BaseModel):
-    status: Literal["completed", "unavailable", "error"]
+    status: AgentStatusType
     detected_category: Optional[str] = None
     concise_description: Optional[str] = None
     people_affected: Optional[str] = None
@@ -28,7 +29,7 @@ class ClassificationAgentOutput(BaseModel):
 
 
 class PriorityAgentOutput(BaseModel):
-    status: Literal["completed", "unavailable", "error"]
+    status: AgentStatusType
     recommended_priority: Optional[PriorityLevel] = None
     reason: Optional[str] = None
     extracted_evidence: List[str] = Field(default_factory=list)
@@ -65,6 +66,7 @@ class ResourceRecommendationItem(BaseModel):
     contact_phone: str
     distance_km: Optional[float] = None
     verification_status: str
+    availability_status: str = "Unknown"
     source_name: str
     last_verified_date: str
 
@@ -72,12 +74,15 @@ class ResourceRecommendationItem(BaseModel):
 class ResourceAgentOutput(BaseModel):
     matched_categories: List[str] = Field(default_factory=list)
     resources: List[ResourceRecommendationItem] = Field(default_factory=list)
-    note: str = "Resources come from verified database records; real-time bed/unit occupancy is not inferred."
+    note: str = (
+        "Resources come from verified database records; operational availability is only shown when explicitly verified."
+    )
 
 
 class ResponderRecommendationItem(BaseModel):
     responder_id: int
     unit_name: str
+    organization: str = "Municipal Emergency Services"
     specialization: str
     station_name: str
     availability_status: str
@@ -86,7 +91,7 @@ class ResponderRecommendationItem(BaseModel):
 
 
 class CoordinationAgentOutput(BaseModel):
-    status: Literal["completed", "unavailable", "error"]
+    status: AgentStatusType
     incident_summary: Optional[str] = None
     recommended_responders: List[ResponderRecommendationItem] = Field(default_factory=list)
     recommended_actions: List[str] = Field(default_factory=list)
@@ -96,8 +101,10 @@ class CoordinationAgentOutput(BaseModel):
 
 
 class OrchestratorResult(BaseModel):
-    overall_ai_status: Literal["completed", "unavailable", "error"]
+    overall_ai_status: AgentStatusType
+    is_demo_fallback: bool = False
     model_name: Optional[str] = None
+    processing_time_ms: Optional[int] = None
     reporting: ReportingAgentOutput
     classification: ClassificationAgentOutput
     priority: PriorityAgentOutput

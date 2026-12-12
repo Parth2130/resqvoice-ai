@@ -7,7 +7,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config.settings import get_settings
 from app.database.connection import Base, check_database_health, engine
 from app.middleware.authentication import init_firebase_admin
-from app.routes import ai, analytics, assignments, auth, incidents, notifications, resources, responders
+from app.routes import (
+    admin,
+    ai,
+    analytics,
+    assignments,
+    auth,
+    contact,
+    incidents,
+    notifications,
+    resources,
+    responder_portal,
+    responders,
+)
 from app.utils.logging import setup_logging
 
 
@@ -25,7 +37,7 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title="ResQVoice AI API",
     description="Multilingual AI-assisted emergency reporting and human-supervised response coordination platform.",
-    version="1.0.0",
+    version="2.0.0",
     lifespan=lifespan,
 )
 
@@ -40,11 +52,14 @@ app.add_middleware(
 app.include_router(auth.router)
 app.include_router(incidents.router)
 app.include_router(ai.router)
+app.include_router(admin.router)
+app.include_router(responder_portal.router)
 app.include_router(resources.router)
 app.include_router(responders.router)
 app.include_router(assignments.router)
 app.include_router(analytics.router)
 app.include_router(notifications.router)
+app.include_router(contact.router)
 
 
 @app.get("/api/health")
@@ -59,7 +74,10 @@ def health_check():
         "integrations": {
             "gemini_ai": {
                 "configured": settings.is_gemini_configured,
-                "status": "ACTIVE" if settings.is_gemini_configured else "NOT_CONFIGURED",
+                "demo_fallback_enabled": settings.DEMO_AI_FALLBACK_ENABLED,
+                "status": "ACTIVE"
+                if settings.is_gemini_configured
+                else ("DEMO_FALLBACK" if settings.DEMO_AI_FALLBACK_ENABLED else "NOT_CONFIGURED"),
                 "model": settings.GEMINI_MODEL if settings.is_gemini_configured else None,
             },
             "location_intelligence": {
@@ -82,7 +100,9 @@ def health_check():
             },
             "firebase_auth": {
                 "configured": firebase_ready,
-                "status": "ACTIVE" if firebase_ready else ("DEV_LOCAL_AUTH" if settings.dev_local_auth_enabled else "NOT_CONFIGURED"),
+                "status": "ACTIVE"
+                if firebase_ready
+                else ("DEV_LOCAL_AUTH" if settings.dev_local_auth_enabled else "NOT_CONFIGURED"),
             },
             "supabase_storage": {
                 "configured": settings.is_supabase_storage_configured,

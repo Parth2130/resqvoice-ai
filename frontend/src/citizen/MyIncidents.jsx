@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { ArrowRight, MapPin } from "lucide-react";
 import { fetchMyIncidents } from "../services/incidentService";
 import { PriorityBadge, StatusBadge } from "../components/Cards/StatusBadge";
 
@@ -14,66 +15,83 @@ export default function MyIncidents() {
   }, []);
 
   return (
-    <div className="rqv-card p-6 space-y-5">
-      <div className="flex items-center justify-between">
+    <div className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display font-extrabold text-xl text-[#172033]">
-            My Reported Incidents
-          </h1>
-          <p className="text-xs text-[#475569]">
-            Live status from Command Centre verification and responder updates.
+          <h1 className="font-display font-extrabold text-2xl text-[#123B66]">My Emergency Reports</h1>
+          <p className="text-xs text-[#718096]">
+            Every submission persists in the database with real-time verification & status timeline.
           </p>
         </div>
-        <Link to="/report" className="rqv-btn-primary !text-xs">
+        <Link to="/report" className="rqv-btn-danger !text-xs">
           + New Report
         </Link>
       </div>
 
       {loading ? (
-        <p className="text-xs text-[#475569] py-6">Loading incidents...</p>
+        <div className="rqv-card p-6 text-xs text-[#718096]">Loading reports...</div>
       ) : items.length === 0 ? (
-        <p className="text-xs text-[#475569] py-6">No incidents reported yet.</p>
+        <div className="rqv-card p-10 text-center text-xs text-[#718096]">
+          No reports submitted yet.
+        </div>
       ) : (
-        <div className="space-y-3">
-          {items.map((inc) => (
-            <div
-              key={inc.id}
-              className="p-4 rounded-2xl bg-[#F8FAFC] border border-[#E5EAF2] flex flex-wrap items-center justify-between gap-4"
-            >
-              <div className="space-y-1 max-w-xl">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs font-extrabold text-[#5278E8]">
-                    {inc.incident_code}
-                  </span>
-                  <span className="text-xs font-bold text-[#172033]">
-                    {inc.category}
-                  </span>
-                  {inc.is_sos && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#FEF2F2] text-[#E92335]">
-                      SOS
-                    </span>
-                  )}
-                </div>
-                <p className="text-xs text-[#475569] line-clamp-2">{inc.description}</p>
-                <div className="text-[11px] text-[#475569]">
-                  Reported: {new Date(inc.created_at).toLocaleString()} • User Severity:{" "}
-                  <strong>{inc.reporter_severity}</strong>
-                  {inc.approved_priority ? ` • Approved Priority: ${inc.approved_priority}` : ""}
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2.5">
-                <PriorityBadge priority={inc.approved_priority || inc.ai_recommended_priority || inc.reporter_severity} />
-                <StatusBadge status={inc.status} />
-                <Link
-                  to={`/citizen/incidents/${inc.id}`}
-                  className="rqv-btn-outline !py-1.5 !px-3 !text-xs"
-                >
-                  Track
-                </Link>
-              </div>
-            </div>
-          ))}
+        <div className="rqv-card overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="bg-[#F4F8FC] border-b border-[#E2E8F0] text-[#718096] uppercase text-[10px]">
+                  <th className="py-3 px-4">Incident ID</th>
+                  <th className="py-3 px-4">Incident Type</th>
+                  <th className="py-3 px-4">Submitted Date</th>
+                  <th className="py-3 px-4">Location</th>
+                  <th className="py-3 px-4">Priority</th>
+                  <th className="py-3 px-4">Current Status</th>
+                  <th className="py-3 px-4 text-right">Details</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#E2E8F0]">
+                {items.map((inc) => (
+                  <tr key={inc.id} className="hover:bg-[#F4F8FC]">
+                    <td className="py-3 px-4 font-bold text-[#1E73BE] whitespace-nowrap">
+                      {inc.incident_code}
+                      {inc.is_demo && (
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded bg-[#EBF4FC] text-[10px]">DEMO</span>
+                      )}
+                    </td>
+                    <td className="py-3 px-4 font-semibold text-[#123B66]">{inc.category}</td>
+                    <td className="py-3 px-4 text-[#718096] whitespace-nowrap">
+                      {new Date(inc.created_at).toLocaleString()}
+                    </td>
+                    <td className="py-3 px-4 text-[#263445] max-w-[200px] truncate">
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="w-3 h-3 text-[#1E73BE] shrink-0" />
+                        {inc.location?.address_text ||
+                          (inc.location?.latitude != null
+                            ? `${inc.location.latitude}, ${inc.location.longitude}`
+                            : "Not provided")}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4">
+                      <PriorityBadge
+                        priority={inc.approved_priority || inc.ai_recommended_priority || inc.reporter_severity}
+                      />
+                    </td>
+                    <td className="py-3 px-4">
+                      <StatusBadge status={inc.status} />
+                    </td>
+                    <td className="py-3 px-4 text-right">
+                      <Link
+                        to={`/citizen/incidents/${inc.id}`}
+                        className="inline-flex items-center gap-1 font-bold text-[#1E73BE] hover:underline"
+                      >
+                        Details <ArrowRight className="w-3.5 h-3.5" />
+                      </Link>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>

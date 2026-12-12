@@ -22,14 +22,14 @@ class _CoordinationLLM(BaseModel):
 
 
 CATEGORY_SPECIALIZATIONS = {
-    "Flood / Flash Flooding": ["Flood & Water Rescue", "NDRF / Disaster Relief", "Medical / EMS"],
-    "Fire / Wildfire": ["Fire & Rescue", "Medical / EMS"],
-    "Earthquake / Building Collapse": ["NDRF / Disaster Relief", "Fire & Rescue", "Medical / EMS"],
-    "Landslide / Rockfall": ["NDRF / Disaster Relief", "Fire & Rescue", "Medical / EMS"],
-    "Cyclone / High Gale": ["NDRF / Disaster Relief", "Fire & Rescue"],
-    "Severe Road Accident": ["Medical / EMS", "Police & Traffic", "Fire & Rescue"],
-    "Mass Medical Emergency": ["Medical / EMS", "NDRF / Disaster Relief"],
-    "Other Disaster Distress": ["General Response", "Police & Traffic", "Fire & Rescue"],
+    "Flood": ["Flood & Water Rescue", "NDRF / Disaster Relief", "Medical / EMS"],
+    "Fire": ["Fire & Rescue", "Medical / EMS"],
+    "Building Collapse": ["NDRF / Disaster Relief", "Fire & Rescue", "Medical / EMS"],
+    "Natural Disaster": ["NDRF / Disaster Relief", "Fire & Rescue", "Medical / EMS"],
+    "Road Accident": ["Medical / EMS", "Police & Traffic", "Fire & Rescue"],
+    "Medical Emergency": ["Medical / EMS", "NDRF / Disaster Relief"],
+    "Missing Person": ["Police & Traffic", "NDRF / Disaster Relief", "General Response"],
+    "Other Emergency": ["General Response", "Police & Traffic", "Fire & Rescue"],
 }
 
 SYSTEM_PROMPT = """You are Agent 6 (Coordination Agent) of ResQVoice AI.
@@ -86,6 +86,7 @@ def find_candidate_responders(
             ResponderRecommendationItem(
                 responder_id=resp.id,
                 unit_name=resp.unit_name,
+                organization=resp.organization,
                 specialization=resp.specialization,
                 station_name=resp.station_name,
                 availability_status=resp.availability_status,

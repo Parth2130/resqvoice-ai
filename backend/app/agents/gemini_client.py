@@ -1,9 +1,10 @@
 from dataclasses import dataclass
+import time
 from typing import Any, List, Optional, Type, TypeVar
 
 from google import genai
 from google.genai import types
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from app.config.settings import get_settings
 from app.utils.logging import logger
@@ -19,6 +20,7 @@ class GeminiCallResult:
     data: Optional[Any] = None
     text: Optional[str] = None
     model_name: Optional[str] = None
+    processing_time_ms: int = 0
     error: Optional[str] = None
 
 
@@ -26,7 +28,21 @@ def get_gemini_client() -> Optional[genai.Client]:
     settings = get_settings()
     if not settings.is_gemini_configured:
         return None
-    return genai.Client(api_key=settings.GEMINI_API_KEY.strip())
+    return genai.Client(
+        api_key=settings.GEMINI_API_KEY.strip(),
+        http_options={"timeout": settings.GEMINI_TIMEOUT_SECONDS},
+    )
+
+
+def _classify_exception(exc: Exception) -> str:
+    msg = str(exc).lower()
+    if "429" in msg or "rate limit" in msg or "resource_exhausted" in msg or "quota" in msg:
+        return f"Gemini API rate limit / quota exceeded: {exc}"
+    if "timeout" in msg or "timed out" in msg:
+        return f"Gemini API request timed out: {exc}"
+    if isinstance(exc, ValidationError):
+        return f"Gemini returned invalid structured JSON: {exc}"
+    return f"Gemini API error: {exc}"
 
 
 def call_gemini_structured(
@@ -51,6 +67,7 @@ def call_gemini_structured(
             error="Gemini client could not be initialized.",
         )
 
+    started = time.perf_counter()
     try:
         response = client.models.generate_content(
             model=settings.GEMINI_MODEL,
@@ -64,20 +81,25 @@ def call_gemini_structured(
         )
         raw_text = response.text or ""
         parsed = response_schema.model_validate_json(raw_text)
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
         return GeminiCallResult(
             ok=True,
             status="completed",
             data=parsed,
             text=raw_text,
             model_name=settings.GEMINI_MODEL,
+            processing_time_ms=elapsed_ms,
         )
     except Exception as exc:
-        logger.warning("Gemini structured call failed: %s", exc)
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        err_msg = _classify_exception(exc)
+        logger.warning("Gemini structured call failed (%dms): %s", elapsed_ms, err_msg)
         return GeminiCallResult(
             ok=False,
             status="error",
             model_name=settings.GEMINI_MODEL,
-            error=f"Gemini API error: {exc}",
+            processing_time_ms=elapsed_ms,
+            error=err_msg,
         )
 
 
@@ -102,6 +124,7 @@ def call_gemini_text(
             error="Gemini client could not be initialized.",
         )
 
+    started = time.perf_counter()
     try:
         response = client.models.generate_content(
             model=settings.GEMINI_MODEL,
@@ -111,17 +134,22 @@ def call_gemini_text(
                 temperature=temperature,
             ),
         )
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
         return GeminiCallResult(
             ok=True,
             status="completed",
             text=(response.text or "").strip(),
             model_name=settings.GEMINI_MODEL,
+            processing_time_ms=elapsed_ms,
         )
     except Exception as exc:
-        logger.warning("Gemini text call failed: %s", exc)
+        elapsed_ms = int((time.perf_counter() - started) * 1000)
+        err_msg = _classify_exception(exc)
+        logger.warning("Gemini text call failed (%dms): %s", elapsed_ms, err_msg)
         return GeminiCallResult(
             ok=False,
             status="error",
             model_name=settings.GEMINI_MODEL,
-            error=f"Gemini API error: {exc}",
+            processing_time_ms=elapsed_ms,
+            error=err_msg,
         )

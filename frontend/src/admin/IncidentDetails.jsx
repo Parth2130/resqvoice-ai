@@ -5,6 +5,7 @@ import {
   ArrowLeft,
   Bot,
   CheckCircle2,
+  Lock,
   MapPin,
   RefreshCw,
   ShieldCheck,
@@ -13,10 +14,12 @@ import {
 } from "lucide-react";
 import api from "../services/api";
 import {
+  closeResolvedIncident,
   createAssignment,
   fetchIncidentById,
   fetchResponders,
   reanalyzeIncident,
+  resolveDuplicateFlag,
   reviewIncident,
 } from "../services/incidentService";
 import { PriorityBadge, StatusBadge } from "../components/Cards/StatusBadge";
@@ -40,7 +43,7 @@ function SecureMediaItem({ incidentId, media }) {
 
   if (!blobUrl) {
     return (
-      <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E5EAF2] text-xs text-[#475569]">
+      <div className="p-3 rounded-xl bg-[#F4F8FC] border border-[#E2E8F0] text-xs text-[#718096]">
         Loading {media.file_name}...
       </div>
     );
@@ -48,19 +51,19 @@ function SecureMediaItem({ incidentId, media }) {
 
   if (media.media_type === "image") {
     return (
-      <div className="rounded-xl overflow-hidden border border-[#E5EAF2] bg-white">
+      <div className="rounded-xl overflow-hidden border border-[#E2E8F0] bg-white">
         <img src={blobUrl} alt={media.file_name} className="w-full h-40 object-cover" />
-        <div className="p-2 text-[11px] text-[#475569] truncate">{media.file_name}</div>
+        <div className="p-2 text-[11px] text-[#718096] truncate">{media.file_name}</div>
       </div>
     );
   }
 
   return (
-    <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E5EAF2] space-y-2">
-      <div className="text-xs font-semibold text-[#172033]">{media.file_name}</div>
+    <div className="p-3 rounded-xl bg-[#F4F8FC] border border-[#E2E8F0] space-y-2">
+      <div className="text-xs font-semibold text-[#123B66]">{media.file_name}</div>
       <audio controls src={blobUrl} className="w-full h-9" />
       {media.transcript && (
-        <div className="text-[11px] text-[#475569]">
+        <div className="text-[11px] text-[#718096]">
           <strong>Transcript:</strong> {media.transcript}
         </div>
       )}
@@ -96,7 +99,12 @@ export default function IncidentDetails() {
       ]);
       setIncident(inc);
       setResponders(respList);
-      setApprovedPriority(inc.approved_priority || inc.ai_recommended_priority || inc.reporter_severity);
+      const fallbackPri =
+        inc.approved_priority ||
+        (inc.ai_recommended_priority && inc.ai_recommended_priority !== "Unassessed"
+          ? inc.ai_recommended_priority
+          : inc.reporter_severity);
+      setApprovedPriority(fallbackPri);
       setAdminNotes(inc.admin_notes || "");
       const recResp = inc.ai_analysis?.coordination_brief?.recommended_responders?.[0];
       if (recResp) {
@@ -125,7 +133,7 @@ export default function IncidentDetails() {
       if (action === "reject") {
         payload.rejection_reason = rejectionReason;
       }
-      if (action === "request_info") {
+      if (action === "request_clarification") {
         payload.info_request_message = infoPrompt;
       }
       const updated = await reviewIncident(id, payload);
@@ -133,6 +141,39 @@ export default function IncidentDetails() {
       setMsg(`Action '${action}' recorded in database and audit logs.`);
     } catch (e) {
       setErr(e?.response?.data?.detail || "Action failed.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCloseIncident = async () => {
+    setErr("");
+    setMsg("");
+    setBusy(true);
+    try {
+      const updated = await closeResolvedIncident(id, adminNotes);
+      setIncident(updated);
+      setMsg("Resolved incident reviewed and officially CLOSED.");
+    } catch (e) {
+      setErr(e?.response?.data?.detail || "Could not close incident.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDuplicateDecision = async (dupId, decision) => {
+    setErr("");
+    setMsg("");
+    setBusy(true);
+    try {
+      await resolveDuplicateFlag(dupId, {
+        decision,
+        note: adminNotes || `Admin resolved duplicate flag as ${decision}`,
+      });
+      await load();
+      setMsg(`Duplicate flag resolved: ${decision}`);
+    } catch (e) {
+      setErr(e?.response?.data?.detail || "Duplicate decision failed.");
     } finally {
       setBusy(false);
     }
@@ -175,26 +216,41 @@ export default function IncidentDetails() {
   };
 
   if (loading) return <div className="rqv-card p-6 text-xs">Loading incident details...</div>;
-  if (!incident) return <div className="rqv-card p-6 text-xs text-[#E92335]">Incident not found.</div>;
+  if (!incident) return <div className="rqv-card p-6 text-xs text-[#E63946]">Incident not found.</div>;
 
   const ai = incident.ai_analysis;
   const coord = ai?.coordination_brief;
 
   return (
     <div className="space-y-6">
-      <Link to="/admin/incidents" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#5278E8] hover:underline">
-        <ArrowLeft className="w-3.5 h-3.5" /> Back to Incident Queue
+      <Link to="/admin/incidents" className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1E73BE] hover:underline">
+        <ArrowLeft className="w-3.5 h-3.5" /> Back to Incident Management
       </Link>
 
-      {msg && <div className="p-3 rounded-xl bg-[#ECFDF5] border border-[#20A477]/30 text-xs text-[#20A477] font-semibold">{msg}</div>}
-      {err && <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#DC3545]/30 text-xs text-[#DC3545] font-semibold">{err}</div>}
+      {msg && <div className="p-3 rounded-xl bg-[#ECFDF5] border border-[#239B77]/30 text-xs text-[#239B77] font-semibold">{msg}</div>}
+      {err && <div className="p-3 rounded-xl bg-[#FEF2F2] border border-[#E63946]/30 text-xs text-[#E63946] font-semibold">{err}</div>}
 
-      {incident.duplicate_of_id && (
-        <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex items-center gap-2.5 text-xs text-amber-900">
-          <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0" />
-          <span>
-            <strong>Duplicate Detection Flag:</strong> Similar report detected (Incident #{incident.duplicate_of_id}, similarity score {incident.duplicate_score}). Flagged for operator review — NOT auto-discarded.
-          </span>
+      {/* Duplicate Flags */}
+      {incident.duplicate_flags?.length > 0 && (
+        <div className="p-4 rounded-2xl bg-[#FFF7ED] border border-[#FF9F43]/40 space-y-2.5 text-xs">
+          <div className="flex items-center gap-2 font-bold text-[#123B66]">
+            <AlertTriangle className="w-5 h-5 text-[#FF9F43] shrink-0" />
+            Potential Duplicate Reports Detected (Human Decision Required — Original Reports Preserved)
+          </div>
+          {incident.duplicate_flags.map((d) => (
+            <div key={d.id} className="p-3 rounded-xl bg-white border border-[#E2E8F0] flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <strong>{d.candidate_incident_code}</strong> ({d.candidate_category}) • Score: {d.similarity_score} • Decision:{" "}
+                <span className="font-bold text-[#1E73BE]">{d.decision_status}</span>
+                <div className="text-[11px] text-[#718096]">{d.candidate_description?.slice(0, 120)}</div>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                <button type="button" disabled={busy} onClick={() => handleDuplicateDecision(d.id, "MARKED_DUPLICATE")} className="px-2.5 py-1 rounded bg-[#E63946] text-white font-bold text-[11px]">Mark Duplicate</button>
+                <button type="button" disabled={busy} onClick={() => handleDuplicateDecision(d.id, "LINKED")} className="px-2.5 py-1 rounded bg-[#1E73BE] text-white font-bold text-[11px]">Link Reports</button>
+                <button type="button" disabled={busy} onClick={() => handleDuplicateDecision(d.id, "KEPT_SEPARATE")} className="px-2.5 py-1 rounded border border-[#E2E8F0] text-[#263445] font-bold text-[11px]">Keep Separate</button>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
@@ -202,11 +258,11 @@ export default function IncidentDetails() {
         {/* LEFT: Report, Media, Location & Gemini Analysis */}
         <div className="lg:col-span-2 space-y-6">
           <div className="rqv-card p-6 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[#E5EAF2]">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-[#E2E8F0]">
               <div>
-                <div className="text-xs font-extrabold text-[#5278E8]">{incident.incident_code}</div>
-                <h1 className="font-display font-extrabold text-xl text-[#172033]">{incident.title}</h1>
-                <div className="text-xs text-[#475569] mt-0.5">
+                <div className="text-xs font-extrabold text-[#1E73BE]">{incident.incident_code}</div>
+                <h1 className="font-display font-extrabold text-xl text-[#123B66]">{incident.title}</h1>
+                <div className="text-xs text-[#718096] mt-0.5">
                   Reporter: <strong>{incident.reporter_name || "Citizen"}</strong>
                   {incident.contact_phone ? ` • ${incident.contact_phone}` : ""} • Language:{" "}
                   <strong className="uppercase">{incident.language}</strong> • Input:{" "}
@@ -220,31 +276,36 @@ export default function IncidentDetails() {
             </div>
 
             <div className="space-y-2">
-              <div className="text-xs font-bold uppercase text-[#475569]">Citizen Report</div>
-              <p className="text-sm text-[#172033] leading-relaxed bg-[#F8FAFC] p-4 rounded-xl border border-[#E5EAF2]">
+              <div className="text-xs font-bold uppercase text-[#718096]">Original Citizen Report (Preserved Unchanged)</div>
+              <p className="text-sm text-[#263445] leading-relaxed bg-[#F4F8FC] p-4 rounded-xl border border-[#E2E8F0]">
                 {incident.description}
               </p>
+              {incident.citizen_clarification_reply && (
+                <div className="p-3 rounded-xl bg-[#ECFDF5] border border-[#239B77]/30 text-xs text-[#263445]">
+                  <strong>Citizen Clarification Reply:</strong> {incident.citizen_clarification_reply}
+                </div>
+              )}
             </div>
 
             <div className="grid grid-cols-3 gap-3 text-xs">
-              <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E5EAF2]">
-                <div className="text-[#475569]">User Severity</div>
+              <div className="p-3 rounded-xl bg-[#F4F8FC] border border-[#E2E8F0]">
+                <div className="text-[#718096]">User Severity</div>
                 <div className="mt-1"><PriorityBadge priority={incident.reporter_severity} /></div>
               </div>
-              <div className="p-3 rounded-xl bg-[#EFF6FF] border border-[#60A5FA]/40">
-                <div className="text-[#5278E8] font-semibold">AI Suggested</div>
-                <div className="mt-1"><PriorityBadge priority={incident.ai_recommended_priority || "Unavailable"} /></div>
+              <div className="p-3 rounded-xl bg-[#EBF4FC] border border-[#1E73BE]/30">
+                <div className="text-[#1E73BE] font-semibold">AI Suggested</div>
+                <div className="mt-1"><PriorityBadge priority={incident.ai_recommended_priority || "Unassessed"} /></div>
               </div>
-              <div className="p-3 rounded-xl bg-[#ECFDF5] border border-[#20A477]/30">
-                <div className="text-[#20A477] font-semibold">Admin Approved</div>
+              <div className="p-3 rounded-xl bg-[#ECFDF5] border border-[#239B77]/30">
+                <div className="text-[#239B77] font-semibold">Admin Approved</div>
                 <div className="mt-1"><PriorityBadge priority={incident.approved_priority || "Pending"} /></div>
               </div>
             </div>
 
             {/* Location */}
-            <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#E5EAF2] text-xs space-y-1">
-              <div className="font-bold text-[#172033] flex items-center gap-1.5">
-                <MapPin className="w-4 h-4 text-[#5278E8]" /> Location Assessment
+            <div className="p-4 rounded-xl bg-[#F4F8FC] border border-[#E2E8F0] text-xs space-y-1">
+              <div className="font-bold text-[#123B66] flex items-center gap-1.5">
+                <MapPin className="w-4 h-4 text-[#1E73BE]" /> Location Assessment
               </div>
               <div>Address: {incident.location?.address_text || "Not provided"}</div>
               <div>
@@ -258,7 +319,7 @@ export default function IncidentDetails() {
             {/* Uploaded Media */}
             {incident.media?.length > 0 && (
               <div className="space-y-2">
-                <div className="text-xs font-bold uppercase text-[#475569]">
+                <div className="text-xs font-bold uppercase text-[#718096]">
                   Uploaded Media ({incident.media.length})
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -272,14 +333,22 @@ export default function IncidentDetails() {
 
           {/* Gemini 6-Agent Analysis Card */}
           <div className="rqv-card p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Bot className="w-5 h-5 text-[#5278E8]" />
-                <h2 className="font-bold text-base text-[#172033]">
-                  Gemini 6-Agent Intelligence Report
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Bot className="w-5 h-5 text-[#1E73BE]" />
+                <h2 className="font-bold text-base text-[#123B66]">
+                  6-Agent AI Intelligence Report
                 </h2>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#EFF6FF] text-[#5278E8] uppercase">
-                  {ai?.status || "unavailable"}
+                <span
+                  className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full uppercase ${
+                    ai?.status === "completed"
+                      ? "bg-[#ECFDF5] text-[#239B77]"
+                      : ai?.is_demo_fallback
+                      ? "bg-[#FFF7ED] text-[#C2410C]"
+                      : "bg-[#FEF2F2] text-[#E63946]"
+                  }`}
+                >
+                  {ai?.is_demo_fallback ? "DEMO FALLBACK (NOT GEMINI)" : ai?.status || "unavailable"}
                 </span>
               </div>
               <button type="button" onClick={handleReanalyze} disabled={busy} className="rqv-btn-outline !py-1.5 !px-3 !text-xs">
@@ -287,33 +356,33 @@ export default function IncidentDetails() {
               </button>
             </div>
 
-            {ai?.status !== "completed" ? (
-              <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+            {ai?.status === "unavailable" || ai?.status === "error" || !ai ? (
+              <div className="p-4 rounded-xl bg-[#FFF7ED] border border-[#FF9F43]/40 text-xs text-[#263445]">
                 <strong>AI Analysis Unavailable:</strong>{" "}
                 {ai?.raw_error || "GEMINI_API_KEY is not configured. Human review required."}
               </div>
             ) : (
               <div className="space-y-3 text-xs">
-                <div className="p-3.5 rounded-xl bg-[#EFF6FF]/60 border border-[#60A5FA]/30">
-                  <div className="font-bold text-[#5278E8]">Executive Summary</div>
-                  <p className="mt-1 text-[#172033]">{ai.summary}</p>
+                <div className="p-3.5 rounded-xl bg-[#EBF4FC] border border-[#1E73BE]/30">
+                  <div className="font-bold text-[#1E73BE]">Executive Summary ({ai.model_name})</div>
+                  <p className="mt-1 text-[#263445]">{ai.summary}</p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E5EAF2]">
-                    <div className="font-bold text-[#172033]">Priority Rationale</div>
-                    <p className="mt-1 text-[#475569]">{ai.priority_reason}</p>
+                  <div className="p-3 rounded-xl bg-[#F4F8FC] border border-[#E2E8F0]">
+                    <div className="font-bold text-[#123B66]">Priority Rationale</div>
+                    <p className="mt-1 text-[#718096]">{ai.priority_reason}</p>
                     {ai.confidence != null && (
-                      <div className="mt-1.5 font-semibold text-[#5278E8]">
-                        Model Confidence: {Math.round(ai.confidence * 100)}%
+                      <div className="mt-1.5 font-semibold text-[#1E73BE]">
+                        Confidence: {Math.round(ai.confidence * 100)}%
                       </div>
                     )}
                   </div>
-                  <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E5EAF2]">
-                    <div className="font-bold text-[#172033]">Visible Hazards & Missing Info</div>
-                    <div className="mt-1 text-[#475569]">
+                  <div className="p-3 rounded-xl bg-[#F4F8FC] border border-[#E2E8F0]">
+                    <div className="font-bold text-[#123B66]">Visible Hazards & Missing Info</div>
+                    <div className="mt-1 text-[#718096]">
                       Hazards: {(ai.visible_hazards || []).join(", ") || "None specified"}
                     </div>
-                    <div className="mt-1 text-amber-700">
+                    <div className="mt-1 text-[#C2410C]">
                       Missing: {(ai.missing_information || []).join("; ") || "None"}
                     </div>
                   </div>
@@ -322,9 +391,9 @@ export default function IncidentDetails() {
             )}
 
             {ai?.deterministic_rules_triggered?.length > 0 && (
-              <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E5EAF2] text-xs">
-                <div className="font-bold text-[#172033] mb-1">Deterministic Safety Rules Triggered:</div>
-                <ul className="list-disc pl-4 space-y-0.5 text-[#475569]">
+              <div className="p-3 rounded-xl bg-[#F4F8FC] border border-[#E2E8F0] text-xs">
+                <div className="font-bold text-[#123B66] mb-1">Deterministic Safety Rules Triggered:</div>
+                <ul className="list-disc pl-4 space-y-0.5 text-[#718096]">
                   {ai.deterministic_rules_triggered.map((r) => (
                     <li key={r}>{r}</li>
                   ))}
@@ -332,22 +401,21 @@ export default function IncidentDetails() {
               </div>
             )}
 
-            {/* Coordination Agent Recommended Responders */}
             {coord?.recommended_responders?.length > 0 && (
-              <div className="p-4 rounded-xl bg-[#ECFDF5]/60 border border-[#20A477]/30 text-xs space-y-2">
-                <div className="font-bold text-[#20A477]">
+              <div className="p-4 rounded-xl bg-[#ECFDF5] border border-[#239B77]/30 text-xs space-y-2">
+                <div className="font-bold text-[#239B77]">
                   Coordination Agent Responder Suggestions (Requires Admin Approval)
                 </div>
                 {coord.recommended_responders.map((r) => (
-                  <div key={r.responder_id} className="flex items-center justify-between bg-white p-2.5 rounded-lg border border-[#E5EAF2]">
+                  <div key={r.responder_id} className="flex items-center justify-between bg-white p-2.5 rounded-lg border border-[#E2E8F0]">
                     <div>
-                      <span className="font-bold text-[#172033]">{r.unit_name}</span> ({r.specialization})
-                      <div className="text-[11px] text-[#475569]">{r.match_reason}</div>
+                      <span className="font-bold text-[#123B66]">{r.unit_name}</span> ({r.specialization})
+                      <div className="text-[11px] text-[#718096]">{r.match_reason}</div>
                     </div>
                     <button
                       type="button"
                       onClick={() => setSelectedResponderId(String(r.responder_id))}
-                      className="text-[11px] font-bold text-[#5278E8] hover:underline"
+                      className="text-[11px] font-bold text-[#1E73BE] hover:underline"
                     >
                       Select Unit
                     </button>
@@ -359,14 +427,14 @@ export default function IncidentDetails() {
 
           {/* Status History */}
           <div className="rqv-card p-6 space-y-3">
-            <h2 className="font-bold text-sm text-[#172033]">Verification & Status History</h2>
+            <h2 className="font-bold text-sm text-[#123B66]">Verification & Status History</h2>
             {incident.status_history?.map((h) => (
-              <div key={h.id} className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E5EAF2] flex justify-between text-xs">
+              <div key={h.id} className="p-3 rounded-xl bg-[#F4F8FC] border border-[#E2E8F0] flex flex-wrap justify-between gap-2 text-xs">
                 <div>
-                  <span className="font-bold text-[#172033]">{h.new_status}</span>
-                  {h.note && <span className="text-[#475569]"> — {h.note}</span>}
+                  <span className="font-bold text-[#123B66]">{h.new_status.replaceAll("_", " ")}</span>
+                  {h.note && <span className="text-[#718096]"> — {h.note}</span>}
                 </div>
-                <span className="text-[11px] text-[#475569]">{new Date(h.created_at).toLocaleString()}</span>
+                <span className="text-[11px] text-[#718096]">{new Date(h.created_at).toLocaleString()}</span>
               </div>
             ))}
           </div>
@@ -375,18 +443,18 @@ export default function IncidentDetails() {
         {/* RIGHT: Admin Actions & Responder Assignment */}
         <div className="space-y-6">
           <div className="rqv-card p-5 space-y-4">
-            <h2 className="font-bold text-base text-[#172033] flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-[#5278E8]" /> Admin Verification
+            <h2 className="font-bold text-base text-[#123B66] flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-[#1E73BE]" /> Admin Verification & Closure
             </h2>
 
             <div>
-              <label className="block text-xs font-bold text-[#172033] mb-1">
+              <label className="block text-xs font-bold text-[#123B66] mb-1">
                 Approved Priority
               </label>
               <select
                 value={approvedPriority}
                 onChange={(e) => setApprovedPriority(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-[#E5EAF2] text-xs bg-white"
+                className="w-full px-3 py-2 rounded-xl border border-[#E2E8F0] text-xs bg-white"
               >
                 <option value="Critical">Critical</option>
                 <option value="High">High</option>
@@ -396,7 +464,7 @@ export default function IncidentDetails() {
             </div>
 
             <div>
-              <label className="block text-xs font-bold text-[#172033] mb-1">
+              <label className="block text-xs font-bold text-[#123B66] mb-1">
                 Administrative Notes
               </label>
               <textarea
@@ -404,7 +472,7 @@ export default function IncidentDetails() {
                 value={adminNotes}
                 onChange={(e) => setAdminNotes(e.target.value)}
                 placeholder="Verification findings or dispatch notes..."
-                className="w-full px-3 py-2 rounded-xl border border-[#E5EAF2] text-xs"
+                className="w-full px-3 py-2 rounded-xl border border-[#E2E8F0] text-xs"
               />
             </div>
 
@@ -427,31 +495,42 @@ export default function IncidentDetails() {
               </button>
             </div>
 
-            <div className="pt-3 border-t border-[#E5EAF2] space-y-2">
+            {incident.status === "RESOLVED" && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleCloseIncident}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#123B66] hover:bg-[#0D2B4A] text-white font-bold text-xs flex items-center justify-center gap-2"
+              >
+                <Lock className="w-3.5 h-3.5" /> Review & Close Resolved Incident
+              </button>
+            )}
+
+            <div className="pt-3 border-t border-[#E2E8F0] space-y-2">
               <input
                 type="text"
                 value={infoPrompt}
                 onChange={(e) => setInfoPrompt(e.target.value)}
-                placeholder="Question for citizen (Needs Info)..."
-                className="w-full px-3 py-2 rounded-xl border border-[#E5EAF2] text-xs"
+                placeholder="Question for citizen (Needs Clarification)..."
+                className="w-full px-3 py-2 rounded-xl border border-[#E2E8F0] text-xs"
               />
               <button
                 type="button"
-                disabled={busy}
-                onClick={() => handleAction("request_info")}
+                disabled={busy || !infoPrompt.trim()}
+                onClick={() => handleAction("request_clarification")}
                 className="rqv-btn-outline w-full !py-2 !text-xs"
               >
-                Request Additional Info
+                Request Clarification
               </button>
             </div>
 
-            <div className="pt-3 border-t border-[#E5EAF2] space-y-2">
+            <div className="pt-3 border-t border-[#E2E8F0] space-y-2">
               <input
                 type="text"
                 value={rejectionReason}
                 onChange={(e) => setRejectionReason(e.target.value)}
                 placeholder="Reason for rejection (required to reject)..."
-                className="w-full px-3 py-2 rounded-xl border border-[#E5EAF2] text-xs"
+                className="w-full px-3 py-2 rounded-xl border border-[#E2E8F0] text-xs"
               />
               <button
                 type="button"
@@ -466,21 +545,21 @@ export default function IncidentDetails() {
 
           {/* Approve Responder Assignment */}
           <form onSubmit={handleAssign} className="rqv-card p-5 space-y-4">
-            <h2 className="font-bold text-base text-[#172033] flex items-center gap-2">
-              <UserCheck className="w-5 h-5 text-[#20A477]" /> Approve Responder Assignment
+            <h2 className="font-bold text-base text-[#123B66] flex items-center gap-2">
+              <UserCheck className="w-5 h-5 text-[#239B77]" /> Approve Responder Assignment
             </h2>
-            <p className="text-[11px] text-[#475569]">
-              Incident must be verified first. Responders cannot self-assign.
+            <p className="text-[11px] text-[#718096]">
+              Incident must be VERIFIED first. Responders cannot self-assign.
             </p>
             <select
               value={selectedResponderId}
               onChange={(e) => setSelectedResponderId(e.target.value)}
-              className="w-full px-3 py-2 rounded-xl border border-[#E5EAF2] text-xs bg-white"
+              className="w-full px-3 py-2 rounded-xl border border-[#E2E8F0] text-xs bg-white"
             >
               {responders.map((r) => (
-                <option key={r.id} value={r.id} disabled={!r.is_verified}>
-                  {r.unit_name} ({r.specialization}) — {r.availability_status}
-                  {!r.is_verified ? " [Unverified]" : ""}
+                <option key={r.id} value={r.id} disabled={!r.is_verified || !r.is_active}>
+                  {r.unit_name} ({r.organization}) — {r.availability_status}
+                  {!r.is_verified ? " [Unverified]" : !r.is_active ? " [Inactive]" : ""}
                 </option>
               ))}
             </select>
@@ -489,7 +568,7 @@ export default function IncidentDetails() {
               value={assignInstructions}
               onChange={(e) => setAssignInstructions(e.target.value)}
               placeholder="Admin-approved operational instructions..."
-              className="w-full px-3 py-2 rounded-xl border border-[#E5EAF2] text-xs"
+              className="w-full px-3 py-2 rounded-xl border border-[#E2E8F0] text-xs"
             />
             <button
               type="submit"

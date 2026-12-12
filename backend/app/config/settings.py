@@ -28,9 +28,11 @@ class Settings(BaseSettings):
     SUPABASE_SERVICE_ROLE_KEY: str = ""
     SUPABASE_STORAGE_BUCKET: str = "incident-media"
 
-    # Gemini AI
+    # Gemini AI (Use Gemini 4 Hydrogen - never use deprecated 2.5/2.0/1.5 models)
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-2.5-flash"
+    GEMINI_MODEL: str = "gemini-4-hydrogen"
+    GEMINI_TIMEOUT_SECONDS: int = 25
+    DEMO_AI_FALLBACK_ENABLED: bool = True
 
     # Firebase Auth & FCM
     FIREBASE_PROJECT_ID: str = ""

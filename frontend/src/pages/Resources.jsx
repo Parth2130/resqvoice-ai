@@ -13,13 +13,12 @@ import DisasterLeafletMap from "../components/Maps/DisasterLeafletMap";
 
 const RESOURCE_CATEGORIES = [
   "All",
-  "Ambulance",
-  "Hospital",
-  "Fire Station",
-  "Police Station",
-  "Relief Centre",
-  "Rescue Team",
-  "Shelter",
+  "Hospitals",
+  "Fire Stations",
+  "Police Stations",
+  "Ambulance Services",
+  "Emergency Shelters",
+  "Disaster Relief Centres",
 ];
 
 export default function Resources() {

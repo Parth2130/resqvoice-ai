@@ -1,30 +1,71 @@
 import math
 import re
-from typing import Optional, Tuple
+from typing import Dict, List, Optional, Set, Tuple
 
-ALLOWED_CATEGORIES = [
-    "Flood / Flash Flooding",
-    "Fire / Wildfire",
-    "Earthquake / Building Collapse",
-    "Landslide / Rockfall",
-    "Cyclone / High Gale",
-    "Severe Road Accident",
-    "Mass Medical Emergency",
-    "Other Disaster Distress",
+ALLOWED_CATEGORIES: List[str] = [
+    "Fire",
+    "Flood",
+    "Road Accident",
+    "Medical Emergency",
+    "Building Collapse",
+    "Natural Disaster",
+    "Missing Person",
+    "Other Emergency",
 ]
 
-ALLOWED_SEVERITIES = ["Critical", "High", "Medium", "Low"]
-ALLOWED_LANGUAGES = ["en", "hi", "mr"]
-ALLOWED_ROLES = ["CITIZEN", "ADMIN", "RESPONDER"]
-ALLOWED_INCIDENT_STATUSES = [
-    "Pending Verification",
-    "Needs Info",
-    "Verified",
-    "Assigned",
-    "En Route",
-    "On Scene",
-    "Resolved",
-    "Rejected",
+ALLOWED_SEVERITIES: List[str] = ["Critical", "High", "Medium", "Low"]
+ALLOWED_PRIORITIES: List[str] = ["Critical", "High", "Medium", "Low", "Unassessed"]
+ALLOWED_LANGUAGES: List[str] = ["en", "hi", "mr"]
+ALLOWED_ROLES: List[str] = ["CITIZEN", "ADMIN", "RESPONDER"]
+
+ALLOWED_INCIDENT_STATUSES: List[str] = [
+    "SUBMITTED",
+    "PENDING_AI_ANALYSIS",
+    "PENDING_VERIFICATION",
+    "VERIFIED",
+    "ASSIGNED",
+    "ACCEPTED",
+    "RESPONDING",
+    "ON_SCENE",
+    "RESOLVED",
+    "CLOSED",
+    "REJECTED",
+    "NEEDS_CLARIFICATION",
+    "ASSIGNMENT_DECLINED",
+    "CANCELLED",
+]
+
+VALID_STATUS_TRANSITIONS: Dict[str, Set[str]] = {
+    "SUBMITTED": {"PENDING_AI_ANALYSIS", "PENDING_VERIFICATION", "CANCELLED"},
+    "PENDING_AI_ANALYSIS": {"PENDING_VERIFICATION", "CANCELLED"},
+    "PENDING_VERIFICATION": {"VERIFIED", "REJECTED", "NEEDS_CLARIFICATION", "CANCELLED"},
+    "NEEDS_CLARIFICATION": {"PENDING_VERIFICATION", "VERIFIED", "REJECTED", "CANCELLED"},
+    "VERIFIED": {"ASSIGNED", "REJECTED", "CANCELLED"},
+    "ASSIGNED": {"ACCEPTED", "ASSIGNMENT_DECLINED", "ASSIGNED", "CANCELLED"},
+    "ASSIGNMENT_DECLINED": {"ASSIGNED", "VERIFIED", "CANCELLED"},
+    "ACCEPTED": {"RESPONDING", "ASSIGNMENT_DECLINED", "ASSIGNED"},
+    "RESPONDING": {"ON_SCENE", "RESOLVED", "ASSIGNED"},
+    "ON_SCENE": {"RESOLVED", "RESPONDING"},
+    "RESOLVED": {"CLOSED"},
+    "CLOSED": set(),
+    "REJECTED": set(),
+    "CANCELLED": set(),
+}
+
+ALLOWED_RESOURCE_CATEGORIES: List[str] = [
+    "Hospitals",
+    "Fire Stations",
+    "Police Stations",
+    "Ambulance Services",
+    "Emergency Shelters",
+    "Disaster Relief Centres",
+]
+
+ALLOWED_RESOURCE_AVAILABILITY: List[str] = [
+    "Available",
+    "Limited",
+    "Unavailable",
+    "Unknown",
 ]
 
 ALLOWED_IMAGE_MIME = {"image/jpeg", "image/png", "image/webp"}
@@ -38,6 +79,12 @@ ALLOWED_AUDIO_MIME = {
     "audio/mp4",
     "audio/m4a",
 }
+
+
+def is_valid_transition(old_status: str, new_status: str) -> bool:
+    if old_status == new_status:
+        return True
+    return new_status in VALID_STATUS_TRANSITIONS.get(old_status, set())
 
 
 def validate_coordinates(

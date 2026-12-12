@@ -64,17 +64,18 @@ export async function loginUser({ email, password }) {
   return data;
 }
 
-export async function resetUserPassword(email) {
+export async function requestPasswordReset(email) {
   if (isFirebaseClientConfigured && firebaseAuth) {
     await sendPasswordResetEmail(firebaseAuth, email);
-    return { sent: true, mode: "firebase" };
+    return { status: "firebase_sent", message: "Password reset email sent via Firebase." };
   }
-  return {
-    sent: false,
-    mode: "dev_local",
-    message:
-      "Password reset emails require Firebase Authentication to be configured in .env.",
-  };
+  const { data } = await api.post("/api/auth/forgot-password", { email });
+  return data;
+}
+
+export async function completePasswordReset(payload) {
+  const { data } = await api.post("/api/auth/reset-password", payload);
+  return data;
 }
 
 export async function logoutUser() {

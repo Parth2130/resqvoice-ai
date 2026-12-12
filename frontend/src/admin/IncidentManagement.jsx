@@ -6,14 +6,20 @@ import { PriorityBadge, StatusBadge } from "../components/Cards/StatusBadge";
 
 const STATUS_OPTIONS = [
   "",
-  "Pending Verification",
-  "Needs Info",
-  "Verified",
-  "Assigned",
-  "En Route",
-  "On Scene",
-  "Resolved",
-  "Rejected",
+  "SUBMITTED",
+  "PENDING_AI_ANALYSIS",
+  "PENDING_VERIFICATION",
+  "NEEDS_CLARIFICATION",
+  "VERIFIED",
+  "ASSIGNED",
+  "ACCEPTED",
+  "RESPONDING",
+  "ON_SCENE",
+  "RESOLVED",
+  "CLOSED",
+  "REJECTED",
+  "ASSIGNMENT_DECLINED",
+  "CANCELLED",
 ];
 
 export default function IncidentManagement() {
@@ -66,11 +72,11 @@ export default function IncidentManagement() {
     <div className="rqv-card p-6 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display font-extrabold text-xl text-[#172033]">
+          <h1 className="font-display font-extrabold text-xl text-[#123B66]">
             Incident Management Table
           </h1>
-          <p className="text-xs text-[#475569]">
-            Review, verify, prioritize, and assign emergency reports ({data.total} records).
+          <p className="text-xs text-[#718096]">
+            Review, verify, prioritize, assign, and close emergency reports ({data.total} records).
           </p>
         </div>
       </div>
@@ -78,7 +84,7 @@ export default function IncidentManagement() {
       {/* Filters */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="relative">
-          <Search className="w-4 h-4 text-[#475569] absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-[#718096] absolute left-3 top-2.5" />
           <input
             type="text"
             value={search}
@@ -87,7 +93,7 @@ export default function IncidentManagement() {
               setSearch(e.target.value);
             }}
             placeholder="Search ID, category, description..."
-            className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#E5EAF2] text-xs"
+            className="w-full pl-9 pr-3 py-2 rounded-xl border border-[#E2E8F0] text-xs"
           />
         </div>
 
@@ -97,11 +103,11 @@ export default function IncidentManagement() {
             setPage(1);
             setStatusFilter(e.target.value);
           }}
-          className="px-3 py-2 rounded-xl border border-[#E5EAF2] text-xs bg-white"
+          className="px-3 py-2 rounded-xl border border-[#E2E8F0] text-xs bg-white"
         >
           {STATUS_OPTIONS.map((s) => (
             <option key={s || "all"} value={s}>
-              {s ? `Status: ${s}` : "All Statuses"}
+              {s ? `Status: ${s.replaceAll("_", " ")}` : "All Statuses"}
             </option>
           ))}
         </select>
@@ -112,20 +118,21 @@ export default function IncidentManagement() {
             setPage(1);
             setPriorityFilter(e.target.value);
           }}
-          className="px-3 py-2 rounded-xl border border-[#E5EAF2] text-xs bg-white"
+          className="px-3 py-2 rounded-xl border border-[#E2E8F0] text-xs bg-white"
         >
           <option value="">All Priorities</option>
           <option value="Critical">Critical</option>
           <option value="High">High</option>
           <option value="Medium">Medium</option>
           <option value="Low">Low</option>
+          <option value="Unassessed">Unassessed</option>
         </select>
       </div>
 
       {/* Table */}
-      <div className="overflow-x-auto border border-[#E5EAF2] rounded-xl">
+      <div className="overflow-x-auto border border-[#E2E8F0] rounded-xl">
         <table className="w-full text-left border-collapse text-xs">
-          <thead className="bg-[#F8FAFC] text-[#475569] uppercase text-[10px] font-bold border-b border-[#E5EAF2]">
+          <thead className="bg-[#F4F8FC] text-[#718096] uppercase text-[10px] font-bold border-b border-[#E2E8F0]">
             <tr>
               <th className="p-3 cursor-pointer" onClick={() => toggleSort("incident_code")}>
                 <span className="inline-flex items-center gap-1">Incident ID <ArrowUpDown className="w-3 h-3" /></span>
@@ -145,41 +152,41 @@ export default function IncidentManagement() {
               <th className="p-3 text-right">Action</th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-[#E5EAF2]">
+          <tbody className="divide-y divide-[#E2E8F0]">
             {loading ? (
               <tr>
-                <td colSpan={8} className="p-6 text-center text-[#475569]">Loading incidents...</td>
+                <td colSpan={8} className="p-6 text-center text-[#718096]">Loading incidents...</td>
               </tr>
             ) : data.items.length === 0 ? (
               <tr>
-                <td colSpan={8} className="p-6 text-center text-[#475569]">No matching incidents.</td>
+                <td colSpan={8} className="p-6 text-center text-[#718096]">No matching incidents.</td>
               </tr>
             ) : (
               data.items.map((inc) => (
-                <tr key={inc.id} className="hover:bg-[#F8FAFC]">
-                  <td className="p-3 font-bold text-[#5278E8] whitespace-nowrap">
+                <tr key={inc.id} className="hover:bg-[#F4F8FC]">
+                  <td className="p-3 font-bold text-[#1E73BE] whitespace-nowrap">
                     {inc.incident_code}
                     {inc.is_demo && (
-                      <span className="ml-1.5 text-[9px] px-1.5 py-0.5 rounded bg-[#EFF6FF] text-[#5278E8]">
+                      <span className="ml-1.5 text-[9px] px-1.5 py-0.5 rounded bg-[#EBF4FC] text-[#1E73BE]">
                         DEMO
                       </span>
                     )}
                   </td>
-                  <td className="p-3 font-semibold text-[#172033]">
+                  <td className="p-3 font-semibold text-[#123B66]">
                     {inc.category}
-                    {inc.is_sos && <span className="ml-1 text-[10px] text-[#E92335] font-bold">[SOS]</span>}
+                    {inc.is_sos && <span className="ml-1 text-[10px] text-[#E63946] font-bold">[SOS]</span>}
                   </td>
-                  <td className="p-3 text-[#475569] max-w-[180px] truncate">
+                  <td className="p-3 text-[#718096] max-w-[180px] truncate">
                     {inc.location?.address_text ||
                       (inc.location?.latitude != null
                         ? `${inc.location.latitude}, ${inc.location.longitude}`
                         : "Missing")}
                   </td>
-                  <td className="p-3 text-[#475569] whitespace-nowrap">
+                  <td className="p-3 text-[#718096] whitespace-nowrap">
                     {new Date(inc.created_at).toLocaleString()}
                   </td>
                   <td className="p-3">
-                    <PriorityBadge priority={inc.ai_recommended_priority || "N/A"} />
+                    <PriorityBadge priority={inc.ai_recommended_priority || "Unassessed"} />
                   </td>
                   <td className="p-3">
                     <PriorityBadge priority={inc.approved_priority || "Pending"} />
@@ -203,7 +210,7 @@ export default function IncidentManagement() {
       </div>
 
       {/* Pagination */}
-      <div className="flex items-center justify-between text-xs text-[#475569]">
+      <div className="flex items-center justify-between text-xs text-[#718096]">
         <span>
           Page {page} of {totalPages}
         </span>

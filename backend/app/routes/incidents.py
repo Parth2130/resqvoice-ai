@@ -8,16 +8,22 @@ from sqlalchemy.orm import Session, joinedload
 from app.agents.agent_orchestrator import run_incident_pipeline
 from app.config.settings import get_settings
 from app.database.connection import get_db
-from app.database.models import Incident, IncidentLocation, StatusHistory, User
+from app.database.models import Incident, IncidentLocation, IncidentReview, User
 from app.middleware.authentication import get_current_user, get_optional_user
 from app.middleware.authorization import rate_limiter, record_audit_log, require_roles
 from app.schemas.incident import (
     AdminIncidentReviewRequest,
+    CitizenClarificationRequest,
     IncidentOut,
     PublicIncidentMapItem,
     SOSCreateRequest,
 )
-from app.services.incident_service import create_and_process_incident, serialize_incident
+from app.services.incident_service import (
+    apply_orchestrator_to_db,
+    create_and_process_incident,
+    serialize_incident,
+    transition_incident_status,
+)
 from app.services.notification_service import notify_users, ws_manager
 from app.services.storage_service import read_media_bytes, validate_and_read_audio, validate_and_read_image
 from app.utils.validation import ALLOWED_CATEGORIES, ALLOWED_LANGUAGES, ALLOWED_SEVERITIES
@@ -26,19 +32,39 @@ from app.utils.validation import ALLOWED_CATEGORIES, ALLOWED_LANGUAGES, ALLOWED_
 router = APIRouter(prefix="/api/incidents", tags=["Incidents"])
 
 
+def _load_full_incident(db: Session, incident_id: int) -> Optional[Incident]:
+    return (
+        db.query(Incident)
+        .options(
+            joinedload(Incident.location),
+            joinedload(Incident.media),
+            joinedload(Incident.ai_analysis),
+            joinedload(Incident.status_history),
+            joinedload(Incident.assignments),
+            joinedload(Incident.reviews).joinedload(IncidentReview.reviewer),
+            joinedload(Incident.duplicate_flags),
+            joinedload(Incident.reporter),
+        )
+        .filter(Incident.id == incident_id)
+        .first()
+    )
+
+
 @router.post("", response_model=IncidentOut, status_code=status.HTTP_201_CREATED)
 async def submit_incident(
     request: Request,
-    category: str = Form(...),
-    description: str = Form(...),
+    category: str = Form("Other Emergency"),
+    description: str = Form(""),
     reporter_severity: str = Form("Medium"),
     language: str = Form("en"),
     latitude: Optional[float] = Form(None),
     longitude: Optional[float] = Form(None),
     accuracy_meters: Optional[float] = Form(None),
+    location_timestamp: Optional[str] = Form(None),
     location_source: str = Form("unknown"),
     address_text: Optional[str] = Form(None),
     contact_phone: Optional[str] = Form(None),
+    people_affected_reported: Optional[int] = Form(None),
     images: List[UploadFile] = File(default=[]),
     audio: Optional[UploadFile] = File(default=None),
     current_user: User = Depends(get_current_user),
@@ -53,7 +79,7 @@ async def submit_incident(
         raise HTTPException(status_code=400, detail=f"Invalid severity. Allowed: {ALLOWED_SEVERITIES}")
     if language not in ALLOWED_LANGUAGES:
         raise HTTPException(status_code=400, detail=f"Invalid language. Allowed: {ALLOWED_LANGUAGES}")
-    if len(description.strip()) < 10 and audio is None:
+    if len(description.strip()) < 10 and (audio is None or not audio.filename):
         raise HTTPException(
             status_code=400,
             detail="Please provide a description (at least 10 characters) or a voice recording.",
@@ -64,6 +90,13 @@ async def submit_incident(
             status_code=400,
             detail=f"Maximum {settings.MAX_UPLOAD_FILES} images allowed per incident.",
         )
+
+    parsed_loc_ts = None
+    if location_timestamp:
+        try:
+            parsed_loc_ts = datetime.fromisoformat(location_timestamp.replace("Z", "+00:00"))
+        except ValueError:
+            parsed_loc_ts = None
 
     image_uploads = []
     for img in images:
@@ -98,6 +131,8 @@ async def submit_incident(
         location_source=location_source,
         address_text=address_text,
         contact_phone=contact_phone,
+        people_affected_reported=people_affected_reported,
+        location_timestamp=parsed_loc_ts,
         image_uploads=image_uploads,
         audio_upload=audio_upload,
     )
@@ -108,12 +143,15 @@ async def submit_incident(
         action="INCIDENT_SUBMITTED",
         target_type="incident",
         target_id=incident.incident_code,
-        details={"category": category, "input_mode": input_mode, "ai_status": incident.ai_analysis.status if incident.ai_analysis else None},
+        details={
+            "category": category,
+            "input_mode": input_mode,
+            "ai_status": incident.ai_analysis.status if incident.ai_analysis else None,
+        },
         request=request,
     )
     db.commit()
-    db.refresh(incident)
-
+    incident = _load_full_incident(db, incident.id) or incident
     return IncidentOut(**serialize_incident(incident, current_user))
 
 
@@ -136,7 +174,7 @@ async def trigger_sos(
     incident = await create_and_process_incident(
         db=db,
         reporter=current_user,
-        category="Other Disaster Distress",
+        category="Other Emergency",
         description=payload.message or "Emergency SOS distress alert triggered by citizen.",
         reporter_severity="Critical",
         language=payload.language,
@@ -145,6 +183,7 @@ async def trigger_sos(
         latitude=payload.latitude,
         longitude=payload.longitude,
         accuracy_meters=payload.accuracy_meters,
+        location_timestamp=payload.location_timestamp,
         location_source="gps" if payload.latitude is not None else "manual",
         address_text=payload.address_text,
         contact_phone=payload.contact_phone or current_user.phone,
@@ -160,7 +199,7 @@ async def trigger_sos(
         request=request,
     )
     db.commit()
-    db.refresh(incident)
+    incident = _load_full_incident(db, incident.id) or incident
     return IncidentOut(**serialize_incident(incident, current_user))
 
 
@@ -176,15 +215,20 @@ def get_my_incidents(
             joinedload(Incident.media),
             joinedload(Incident.ai_analysis),
             joinedload(Incident.status_history),
+            joinedload(Incident.reviews),
         )
         .filter(Incident.reporter_id == current_user.id)
         .order_by(Incident.created_at.desc())
         .all()
     )
     serialized = [IncidentOut(**serialize_incident(inc, current_user)) for inc in incidents]
-    pending = sum(1 for i in incidents if i.status in ("Pending Verification", "Needs Info"))
-    active = sum(1 for i in incidents if i.status in ("Verified", "Assigned", "En Route", "On Scene"))
-    resolved = sum(1 for i in incidents if i.status == "Resolved")
+    pending = sum(
+        1 for i in incidents if i.status in ("SUBMITTED", "PENDING_AI_ANALYSIS", "PENDING_VERIFICATION", "NEEDS_CLARIFICATION")
+    )
+    active = sum(
+        1 for i in incidents if i.status in ("VERIFIED", "ASSIGNED", "ACCEPTED", "RESPONDING", "ON_SCENE", "ASSIGNMENT_DECLINED")
+    )
+    resolved = sum(1 for i in incidents if i.status in ("RESOLVED", "CLOSED"))
     return {
         "counts": {
             "total": len(incidents),
@@ -200,6 +244,7 @@ def get_my_incidents(
 def get_public_map_incidents(
     category: Optional[str] = Query(None),
     priority: Optional[str] = Query(None),
+    status_filter: Optional[str] = Query(None, alias="status"),
     include_resolved: bool = Query(False),
     db: Session = Depends(get_db),
 ):
@@ -208,10 +253,12 @@ def get_public_map_incidents(
         .join(IncidentLocation)
         .options(joinedload(Incident.location))
         .filter(IncidentLocation.is_coordinate_valid.is_(True))
-        .filter(Incident.status != "Rejected")
+        .filter(Incident.status.notin_(["REJECTED", "CANCELLED"]))
     )
     if not include_resolved:
-        q = q.filter(Incident.status != "Resolved")
+        q = q.filter(Incident.status.notin_(["RESOLVED", "CLOSED"]))
+    if status_filter:
+        q = q.filter(Incident.status == status_filter)
     if category:
         q = q.filter(Incident.category == category)
     if priority:
@@ -267,6 +314,7 @@ def track_incident_by_code(
             joinedload(Incident.ai_analysis),
             joinedload(Incident.status_history),
             joinedload(Incident.media),
+            joinedload(Incident.reviews),
         )
         .filter(Incident.incident_code == incident_code.strip().upper())
         .first()
@@ -275,6 +323,7 @@ def track_incident_by_code(
         raise HTTPException(status_code=404, detail="Incident code not found.")
 
     return {
+        "id": incident.id,
         "incident_code": incident.incident_code,
         "category": incident.category,
         "status": incident.status,
@@ -287,6 +336,7 @@ def track_incident_by_code(
         "city": incident.location.city if incident.location else None,
         "status_history": [
             {
+                "id": h.id,
                 "old_status": h.old_status,
                 "new_status": h.new_status,
                 "note": h.note,
@@ -294,8 +344,122 @@ def track_incident_by_code(
             }
             for h in incident.status_history
         ],
-        "full_detail": serialize_incident(incident, viewer) if viewer and (viewer.role == "ADMIN" or viewer.id == incident.reporter_id) else None,
+        "full_detail": serialize_incident(incident, viewer)
+        if viewer and (viewer.role == "ADMIN" or viewer.id == incident.reporter_id)
+        else None,
     }
+
+
+@router.get("/{incident_id}/timeline")
+def get_incident_timeline(
+    incident_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    incident = _load_full_incident(db, incident_id)
+    if not incident:
+        raise HTTPException(status_code=404, detail="Incident not found.")
+
+    is_assigned_responder = current_user.role == "RESPONDER" and any(
+        a.responder and a.responder.user_id == current_user.id for a in incident.assignments
+    )
+    if current_user.role != "ADMIN" and current_user.id != incident.reporter_id and not is_assigned_responder:
+        raise HTTPException(status_code=403, detail="Not authorized to view this incident timeline.")
+
+    return {
+        "incident_id": incident.id,
+        "incident_code": incident.incident_code,
+        "current_status": incident.status,
+        "timeline": [
+            {
+                "id": h.id,
+                "old_status": h.old_status,
+                "new_status": h.new_status,
+                "note": h.note,
+                "created_at": h.created_at,
+            }
+            for h in incident.status_history
+        ],
+    }
+
+
+@router.post("/{incident_id}/clarify", response_model=IncidentOut)
+async def submit_citizen_clarification(
+    incident_id: int,
+    payload: CitizenClarificationRequest,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    incident = _load_full_incident(db, incident_id)
+    if not incident:
+        raise HTTPException(status_code=404, detail="Incident not found.")
+    if incident.reporter_id != current_user.id and current_user.role != "ADMIN":
+        raise HTTPException(status_code=403, detail="Only the reporting citizen can respond to clarification.")
+    if incident.status != "NEEDS_CLARIFICATION":
+        raise HTTPException(status_code=400, detail="Incident is not currently awaiting clarification.")
+
+    incident.citizen_clarification_reply = payload.reply.strip()
+    transition_incident_status(
+        db=db,
+        incident=incident,
+        new_status="PENDING_VERIFICATION",
+        changed_by_id=current_user.id,
+        note=f"Citizen provided clarification: {payload.reply.strip()[:200]}",
+    )
+    record_audit_log(
+        db=db,
+        actor=current_user,
+        action="CITIZEN_CLARIFICATION_SUBMITTED",
+        target_type="incident",
+        target_id=incident.incident_code,
+        request=request,
+    )
+    admins = db.query(User).filter(User.role == "ADMIN", User.is_active.is_(True)).all()
+    await notify_users(
+        db=db,
+        users=admins,
+        event_type="clarification_received",
+        title=f"Clarification Received: {incident.incident_code}",
+        message=f"Citizen replied to info request: {payload.reply.strip()[:140]}",
+        incident_id=incident.id,
+    )
+    db.commit()
+    incident = _load_full_incident(db, incident_id) or incident
+    return IncidentOut(**serialize_incident(incident, current_user))
+
+
+@router.patch("/{incident_id}/cancel", response_model=IncidentOut)
+async def cancel_incident(
+    incident_id: int,
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    incident = _load_full_incident(db, incident_id)
+    if not incident:
+        raise HTTPException(status_code=404, detail="Incident not found.")
+    if incident.reporter_id != current_user.id and current_user.role != "ADMIN":
+        raise HTTPException(status_code=403, detail="Not authorized to cancel this incident.")
+
+    transition_incident_status(
+        db=db,
+        incident=incident,
+        new_status="CANCELLED",
+        changed_by_id=current_user.id,
+        note="Incident report cancelled.",
+    )
+    record_audit_log(
+        db=db,
+        actor=current_user,
+        action="INCIDENT_CANCELLED",
+        target_type="incident",
+        target_id=incident.incident_code,
+        request=request,
+    )
+    db.commit()
+    incident = _load_full_incident(db, incident_id) or incident
+    return IncidentOut(**serialize_incident(incident, current_user))
 
 
 @router.get("")
@@ -304,6 +468,8 @@ def list_incidents_admin(
     status_filter: Optional[str] = Query(None, alias="status"),
     category: Optional[str] = Query(None),
     priority: Optional[str] = Query(None),
+    date_from: Optional[str] = Query(None),
+    date_to: Optional[str] = Query(None),
     sort_by: str = Query("created_at"),
     sort_dir: str = Query("desc"),
     page: int = Query(1, ge=1),
@@ -316,6 +482,8 @@ def list_incidents_admin(
         joinedload(Incident.media),
         joinedload(Incident.ai_analysis),
         joinedload(Incident.status_history),
+        joinedload(Incident.reviews),
+        joinedload(Incident.duplicate_flags),
         joinedload(Incident.reporter),
     )
     if search:
@@ -338,6 +506,16 @@ def list_incidents_admin(
                 (Incident.approved_priority.is_(None) & (Incident.ai_recommended_priority == priority)),
             )
         )
+    if date_from:
+        try:
+            q = q.filter(Incident.created_at >= datetime.fromisoformat(date_from))
+        except ValueError:
+            pass
+    if date_to:
+        try:
+            q = q.filter(Incident.created_at <= datetime.fromisoformat(date_to))
+        except ValueError:
+            pass
 
     total = q.count()
     sort_col = {
@@ -363,19 +541,7 @@ def get_incident_detail(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    incident = (
-        db.query(Incident)
-        .options(
-            joinedload(Incident.location),
-            joinedload(Incident.media),
-            joinedload(Incident.ai_analysis),
-            joinedload(Incident.status_history),
-            joinedload(Incident.assignments),
-            joinedload(Incident.reporter),
-        )
-        .filter(Incident.id == incident_id)
-        .first()
-    )
+    incident = _load_full_incident(db, incident_id)
     if not incident:
         raise HTTPException(status_code=404, detail="Incident not found.")
 
@@ -426,66 +592,79 @@ async def review_incident(
     admin_user: User = Depends(require_roles("ADMIN")),
     db: Session = Depends(get_db),
 ):
-    incident = (
-        db.query(Incident)
-        .options(
-            joinedload(Incident.location),
-            joinedload(Incident.media),
-            joinedload(Incident.ai_analysis),
-            joinedload(Incident.status_history),
-            joinedload(Incident.reporter),
-        )
-        .filter(Incident.id == incident_id)
-        .first()
-    )
+    incident = _load_full_incident(db, incident_id)
     if not incident:
         raise HTTPException(status_code=404, detail="Incident not found.")
 
     old_status = incident.status
     note = payload.admin_notes or ""
+    now = datetime.now(timezone.utc)
+    reason = None
 
     if payload.action == "verify":
-        incident.status = "Verified"
-        incident.verified_by_id = admin_user.id
-        incident.verified_at = datetime.now(timezone.utc)
         if payload.approved_priority:
             incident.approved_priority = payload.approved_priority
         elif not incident.approved_priority:
-            incident.approved_priority = incident.ai_recommended_priority or incident.reporter_severity
+            rec = incident.ai_recommended_priority
+            incident.approved_priority = (
+                rec if rec in ALLOWED_SEVERITIES else incident.reporter_severity
+            )
+        incident.verified_by_id = admin_user.id
+        incident.verified_at = now
         note = note or f"Incident verified by administrator ({incident.approved_priority} priority)."
+        transition_incident_status(db, incident, "VERIFIED", admin_user.id, note)
         event_type = "incident_verified"
     elif payload.action == "reject":
         if not payload.rejection_reason:
             raise HTTPException(status_code=400, detail="Rejection reason is required.")
-        incident.status = "Rejected"
+        reason = payload.rejection_reason
         incident.rejection_reason = payload.rejection_reason
         note = f"Rejected: {payload.rejection_reason}"
+        transition_incident_status(db, incident, "REJECTED", admin_user.id, note)
         event_type = "status_updated"
-    elif payload.action == "request_info":
-        incident.status = "Needs Info"
+    elif payload.action in ("request_info", "request_clarification"):
         msg = payload.info_request_message or "Administrator requested additional details."
+        reason = msg
+        incident.clarification_request = msg
         note = f"Additional info requested: {msg}"
+        transition_incident_status(db, incident, "NEEDS_CLARIFICATION", admin_user.id, note)
         event_type = "info_requested"
+    elif payload.action == "close":
+        if incident.status != "RESOLVED":
+            raise HTTPException(
+                status_code=400,
+                detail="Only RESOLVED incidents can be reviewed and closed by an administrator.",
+            )
+        incident.closed_by_id = admin_user.id
+        incident.closed_at = now
+        note = note or "Resolved incident reviewed and officially closed by administrator."
+        transition_incident_status(db, incident, "CLOSED", admin_user.id, note)
+        event_type = "incident_closed"
     elif payload.action == "update_priority":
         if not payload.approved_priority:
             raise HTTPException(status_code=400, detail="approved_priority is required.")
         incident.approved_priority = payload.approved_priority
         note = note or f"Approved priority updated to {payload.approved_priority}."
+        transition_incident_status(db, incident, incident.status, admin_user.id, note)
         event_type = "status_updated"
     else:  # add_note
         note = payload.admin_notes or "Administrative note added."
+        transition_incident_status(db, incident, incident.status, admin_user.id, note)
         event_type = "status_updated"
 
     if payload.admin_notes:
         incident.admin_notes = payload.admin_notes
 
     db.add(
-        StatusHistory(
+        IncidentReview(
             incident_id=incident.id,
-            changed_by_id=admin_user.id,
+            reviewer_id=admin_user.id,
+            action=payload.action,
             old_status=old_status,
             new_status=incident.status,
-            note=note,
+            approved_priority=incident.approved_priority,
+            reason=reason,
+            notes=payload.admin_notes,
         )
     )
 
@@ -515,7 +694,7 @@ async def review_incident(
         )
 
     db.commit()
-    db.refresh(incident)
+    incident = _load_full_incident(db, incident_id) or incident
 
     await ws_manager.broadcast_public_map(
         {"type": "map_update", "action": "incident_updated", "incident_id": incident.id}
@@ -531,17 +710,7 @@ def reanalyze_incident(
     admin_user: User = Depends(require_roles("ADMIN")),
     db: Session = Depends(get_db),
 ):
-    incident = (
-        db.query(Incident)
-        .options(
-            joinedload(Incident.location),
-            joinedload(Incident.media),
-            joinedload(Incident.ai_analysis),
-            joinedload(Incident.status_history),
-        )
-        .filter(Incident.id == incident_id)
-        .first()
-    )
+    incident = _load_full_incident(db, incident_id)
     if not incident:
         raise HTTPException(status_code=404, detail="Incident not found.")
 
@@ -557,32 +726,19 @@ def reanalyze_incident(
         accuracy_meters=incident.location.accuracy_meters if incident.location else None,
         location_source=incident.location.location_source if incident.location else "unknown",
         address_text=incident.location.address_text if incident.location else None,
+        people_affected_reported=incident.people_affected_reported,
     )
 
-    if incident.ai_analysis:
-        ai = incident.ai_analysis
-        ai.status = orch.overall_ai_status
-        ai.model_name = orch.model_name
-        ai.summary = orch.coordination.incident_summary or orch.reporting.translated_english_summary
-        ai.detected_category = orch.classification.detected_category
-        ai.recommended_priority = orch.priority.recommended_priority
-        ai.priority_reason = orch.priority.reason
-        ai.confidence = orch.priority.confidence
-        ai.deterministic_rules_triggered = orch.priority.deterministic_rules_triggered
-        ai.recommended_resources = [r.model_dump() for r in orch.resources.resources]
-        ai.coordination_brief = orch.coordination.model_dump()
-        ai.raw_error = orch.raw_error
-
-    incident.ai_recommended_priority = orch.priority.recommended_priority
+    apply_orchestrator_to_db(db, incident, orch)
     record_audit_log(
         db=db,
         actor=admin_user,
         action="ADMIN_AI_REANALYZE",
         target_type="incident",
         target_id=incident.incident_code,
-        details={"ai_status": orch.overall_ai_status},
+        details={"ai_status": orch.overall_ai_status, "is_demo_fallback": orch.is_demo_fallback},
         request=request,
     )
     db.commit()
-    db.refresh(incident)
+    incident = _load_full_incident(db, incident_id) or incident
     return IncidentOut(**serialize_incident(incident, admin_user))

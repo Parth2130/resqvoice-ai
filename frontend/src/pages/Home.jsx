@@ -4,24 +4,21 @@ import {
   Activity,
   ArrowRight,
   Bot,
-  CheckCircle2,
   Cpu,
   Database,
-  Globe,
-  Languages,
   MapPin,
   Mic,
   Radio,
-  Shield,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
-  Users,
 } from "lucide-react";
+import { useLanguage } from "../context/LanguageContext";
 import { getSystemHealth } from "../services/aiService";
 import { fetchAnalyticsSummary } from "../services/incidentService";
 
 export default function Home() {
+  const { t } = useLanguage();
   const [health, setHealth] = useState(null);
   const [analytics, setAnalytics] = useState(null);
 
@@ -31,21 +28,27 @@ export default function Home() {
   }, []);
 
   const integ = health?.integrations;
+  const geminiStatus = integ?.gemini_ai?.configured
+    ? "Gemini Active"
+    : integ?.gemini_ai?.demo_fallback_enabled
+    ? "Demo AI Fallback"
+    : "Key Required";
 
   const telemetryRows = [
     {
       name: "Gemini AI Incident Engine",
       subtitle: "6 Agents: Report • Classify • Priority • Location • Resource • Coordinate",
       icon: Bot,
-      iconBg: "bg-[#5278E8]",
-      status: integ ? (integ.gemini_ai.configured ? "Active" : "Not Configured") : "Checking...",
-      ok: integ?.gemini_ai?.configured,
+      iconBg: "bg-[#1E73BE]",
+      status: integ ? geminiStatus : "Checking...",
+      ok: Boolean(integ?.gemini_ai?.configured),
+      demo: Boolean(!integ?.gemini_ai?.configured && integ?.gemini_ai?.demo_fallback_enabled),
     },
     {
       name: "Location Intelligence",
       subtitle: "Coordinate validation & OpenStreetMap Nominatim geocoding",
       icon: MapPin,
-      iconBg: "bg-[#60A5FA]",
+      iconBg: "bg-[#123B66]",
       status: integ ? (integ.location_intelligence.configured ? "Active" : "Offline") : "Checking...",
       ok: integ?.location_intelligence?.configured,
     },
@@ -53,23 +56,23 @@ export default function Home() {
       name: "Emergency Resource Finder",
       subtitle: "Verified hospitals, fire stations, ambulances & shelters",
       icon: Database,
-      iconBg: "bg-[#20A477]",
+      iconBg: "bg-[#239B77]",
       status: integ ? (integ.resource_finder.configured ? "Connected" : "Degraded") : "Checking...",
       ok: integ?.resource_finder?.configured,
     },
     {
-      name: "Incident Coordination",
-      subtitle: "Human-supervised triage, verification & responder assignment",
+      name: "Human-Supervised Triage",
+      subtitle: "Mandatory administrator verification & responder authorization",
       icon: ShieldCheck,
-      iconBg: "bg-[#172033]",
+      iconBg: "bg-[#123B66]",
       status: integ ? (integ.incident_coordination.configured ? "Active" : "Degraded") : "Checking...",
       ok: integ?.incident_coordination?.configured,
     },
     {
-      name: "Real-Time Status Monitoring",
-      subtitle: "FastAPI WebSockets & live audit-logged status updates",
+      name: "Real-Time WebSocket Alerts",
+      subtitle: "Live status tracking, notifications & audit-logged updates",
       icon: Activity,
-      iconBg: "bg-[#E92335]",
+      iconBg: "bg-[#E63946]",
       status: integ ? (integ.realtime_monitoring.configured ? "Connected" : "Offline") : "Checking...",
       ok: integ?.realtime_monitoring?.configured,
     },
@@ -78,98 +81,142 @@ export default function Home() {
   return (
     <div>
       {/* HERO */}
-      <section className="bg-white border-b border-[#E5EAF2] py-12 lg:py-16">
-        <div className="max-w-7xl mx-auto px-4 lg:px-6 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
+      <section className="relative overflow-hidden bg-white border-b border-[#E2E8F0] py-12 lg:py-16">
+        {/* Subtle background emergency management grid/waves SVG */}
+        <svg
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 w-full h-full opacity-[0.04]"
+          viewBox="0 0 1200 500"
+          fill="none"
+        >
+          <circle cx="960" cy="240" r="220" stroke="#1E73BE" strokeWidth="2" />
+          <circle cx="960" cy="240" r="150" stroke="#1E73BE" strokeWidth="2" strokeDasharray="8 8" />
+          <circle cx="960" cy="240" r="80" stroke="#E63946" strokeWidth="2" />
+          <path d="M0 400 Q 300 320 600 390 T 1200 360" stroke="#123B66" strokeWidth="2" />
+        </svg>
+
+        <div className="relative max-w-7xl mx-auto px-4 lg:px-6 grid grid-cols-1 lg:grid-cols-12 gap-10 items-center">
           <div className="lg:col-span-7 space-y-6">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#EFF6FF] border border-[#60A5FA]/30 text-xs font-semibold text-[#5278E8]">
+            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#EBF4FC] border border-[#1E73BE]/30 text-xs font-bold text-[#1E73BE]">
               <Sparkles className="w-3.5 h-3.5" />
-              Next-Gen AI Emergency Management Platform
+              {t.hero.badge}
             </div>
 
-            <h1 className="font-display font-extrabold text-4xl sm:text-5xl lg:text-[52px] leading-[1.08] tracking-tight text-[#172033]">
-              When Every Second Matters,{" "}
-              <span className="text-[#5278E8]">Intelligence Matters.</span>
+            <h1 className="font-display font-extrabold text-4xl sm:text-5xl lg:text-[50px] leading-[1.09] tracking-tight text-[#123B66]">
+              {t.hero.heading}
             </h1>
 
-            <p className="text-base sm:text-lg text-[#475569] leading-relaxed max-w-2xl">
-              An intelligent emergency management platform connecting
-              multilingual reporting, AI-powered incident understanding,
-              location awareness and human-supervised response coordination.
+            <p className="text-base sm:text-lg text-[#718096] leading-relaxed max-w-2xl">
+              {t.hero.description}
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-1">
-              <Link to="/dashboard" className="rqv-btn-primary">
-                <Activity className="w-4 h-4" />
-                Explore Live Dashboard
-              </Link>
-              <Link
-                to="/report"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-sm text-[#E92335] bg-white border border-[#E92335]/30 hover:bg-[#FEF2F2] transition-colors"
-              >
+              <Link to="/report" className="rqv-btn-danger !px-6 !py-3 shadow-sm">
                 <ShieldAlert className="w-4 h-4" />
-                Report an Emergency
+                {t.hero.reportBtn}
+              </Link>
+              <Link to="/dashboard" className="rqv-btn-primary !px-6 !py-3">
+                <Activity className="w-4 h-4" />
+                {t.hero.exploreBtn}
               </Link>
               <Link
-                to="/ai-assistant"
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl font-semibold text-sm text-[#5278E8] bg-[#EFF6FF] border border-[#60A5FA]/40 hover:bg-[#DBEAFE] transition-colors"
+                to="/sos"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl font-bold text-sm text-[#E63946] bg-[#FEF2F2] border border-[#E63946]/30 hover:bg-[#FEE2E2] transition-colors"
               >
-                <Bot className="w-4 h-4" />
-                Ask AI Assistant
-              </Link>
-              <Link to="/sos" className="rqv-btn-danger">
                 <Radio className="w-4 h-4" />
-                SOS Distress
+                {t.hero.sosBtn}
               </Link>
             </div>
+
+            {/* Real DB summary strip */}
+            {analytics?.kpis && (
+              <div className="grid grid-cols-3 sm:grid-cols-4 gap-3 pt-2 max-w-xl">
+                <div className="p-3 rounded-xl bg-[#F4F8FC] border border-[#E2E8F0]">
+                  <div className="text-[10px] font-bold uppercase text-[#718096]">Total Reports</div>
+                  <div className="text-lg font-extrabold text-[#123B66]">{analytics.kpis.total_incidents}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-[#F4F8FC] border border-[#E2E8F0]">
+                  <div className="text-[10px] font-bold uppercase text-[#718096]">Active</div>
+                  <div className="text-lg font-extrabold text-[#1E73BE]">{analytics.kpis.active_incidents}</div>
+                </div>
+                <div className="p-3 rounded-xl bg-[#F4F8FC] border border-[#E2E8F0]">
+                  <div className="text-[10px] font-bold uppercase text-[#718096]">Resolved</div>
+                  <div className="text-lg font-extrabold text-[#239B77]">{analytics.kpis.resolved_incidents}</div>
+                </div>
+                <div className="hidden sm:block p-3 rounded-xl bg-[#F4F8FC] border border-[#E2E8F0]">
+                  <div className="text-[10px] font-bold uppercase text-[#718096]">Verified Units</div>
+                  <div className="text-lg font-extrabold text-[#123B66]">{analytics.kpis.verified_responders_total}</div>
+                </div>
+              </div>
+            )}
           </div>
 
-          {/* RIGHT: LIVE TELEMETRY MATRIX */}
-          <div className="lg:col-span-5">
+          {/* RIGHT: EMERGENCY RESPONSE ILLUSTRATION + TELEMETRY MATRIX */}
+          <div className="lg:col-span-5 space-y-4">
             <div className="rqv-card p-5 space-y-4">
+              {/* Crisp inline emergency coordination visual */}
+              <div className="rounded-xl bg-[#F4F8FC] border border-[#E2E8F0] p-4 flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#1E73BE]">
+                    Verified Coordination Pipeline
+                  </div>
+                  <div className="text-sm font-extrabold text-[#123B66] mt-0.5">
+                    Voice / Text / Photo → 6 AI Agents → Human Command
+                  </div>
+                  <p className="text-[11px] text-[#718096] mt-1">
+                    AI assists triage; authorized administrators approve every dispatch.
+                  </p>
+                </div>
+                <svg className="w-16 h-16 shrink-0" viewBox="0 0 64 64" fill="none" aria-label="Emergency coordination badge">
+                  <rect width="64" height="64" rx="16" fill="#EBF4FC" />
+                  <path d="M32 10L50 18V31C50 42.5 42.3 52.1 32 55C21.7 52.1 14 42.5 14 31V18L32 10Z" fill="#1E73BE" />
+                  <path d="M32 22V42M22 32H42" stroke="#FFFFFF" strokeWidth="4" strokeLinecap="round" />
+                  <circle cx="50" cy="14" r="6" fill="#E63946" stroke="#FFFFFF" strokeWidth="2" />
+                </svg>
+              </div>
+
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span
                     className={`w-2.5 h-2.5 rounded-full ${
-                      health ? "bg-[#20A477] animate-pulse" : "bg-amber-400"
+                      health ? "bg-[#239B77] animate-pulse" : "bg-[#FF9F43]"
                     }`}
                   />
-                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#172033]">
-                    Live Telemetry Matrix
+                  <span className="text-xs font-extrabold uppercase tracking-wider text-[#123B66]">
+                    Live System Status
                   </span>
                 </div>
-                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#EEF2FF] text-[#5278E8]">
-                  REAL-TIME
+                <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[#EBF4FC] text-[#1E73BE]">
+                  {health?.environment === "development" ? "DEMO / DEV READY" : "LIVE"}
                 </span>
               </div>
 
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {telemetryRows.map((row) => {
                   const Icon = row.icon;
                   return (
                     <div
                       key={row.name}
-                      className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#F8FAFC] border border-[#E5EAF2]"
+                      className="flex items-center justify-between gap-3 p-2.5 rounded-xl bg-[#F4F8FC] border border-[#E2E8F0]"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <div
-                          className={`w-9 h-9 rounded-xl ${row.iconBg} text-white flex items-center justify-center shrink-0`}
+                          className={`w-8 h-8 rounded-xl ${row.iconBg} text-white flex items-center justify-center shrink-0`}
                         >
                           <Icon className="w-4 h-4" />
                         </div>
                         <div className="min-w-0">
-                          <div className="text-xs font-bold text-[#172033] truncate">
-                            {row.name}
-                          </div>
-                          <div className="text-[11px] text-[#475569] truncate">
-                            {row.subtitle}
-                          </div>
+                          <div className="text-xs font-bold text-[#123B66] truncate">{row.name}</div>
+                          <div className="text-[11px] text-[#718096] truncate">{row.subtitle}</div>
                         </div>
                       </div>
                       <span
-                        className={`text-[11px] font-bold px-2.5 py-1 rounded-full shrink-0 ${
+                        className={`text-[10px] font-bold px-2.5 py-1 rounded-full shrink-0 ${
                           row.ok
-                            ? "bg-[#ECFDF5] text-[#20A477]"
-                            : "bg-amber-50 text-amber-700"
+                            ? "bg-[#ECFDF5] text-[#239B77]"
+                            : row.demo
+                            ? "bg-[#FFF7ED] text-[#C2410C]"
+                            : "bg-slate-100 text-[#718096]"
                         }`}
                       >
                         {row.status}
@@ -181,9 +228,9 @@ export default function Home() {
 
               <Link
                 to="/map"
-                className="w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#172033] hover:bg-[#0F172A] text-white font-semibold text-xs transition-colors"
+                className="w-full inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-[#123B66] hover:bg-[#0D2B4A] text-white font-semibold text-xs transition-colors"
               >
-                <span>View Interactive Disaster Map</span>
+                <span>Open Live Incident Map</span>
                 <ArrowRight className="w-4 h-4" />
               </Link>
             </div>
@@ -191,16 +238,20 @@ export default function Home() {
         </div>
       </section>
 
-      {/* KEY FEATURES */}
+      {/* CORE CAPABILITIES */}
       <section className="max-w-7xl mx-auto px-4 lg:px-6 py-14">
-        <div className="text-center max-w-2xl mx-auto mb-10">
-          <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-[#172033]">
-            Key Platform Capabilities
-          </h2>
-          <p className="text-sm text-[#475569] mt-2">
-            Built to transform unstructured voice, text, and photo reports into
-            verified, location-aware emergency coordination.
-          </p>
+        <div className="flex flex-wrap items-end justify-between gap-4 mb-8">
+          <div className="max-w-2xl">
+            <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-[#123B66]">
+              Designed for Real-World Public Safety Coordination
+            </h2>
+            <p className="text-sm text-[#718096] mt-1.5">
+              Removing language and coordination bottlenecks while enforcing mandatory human verification.
+            </p>
+          </div>
+          <Link to="/features" className="text-xs font-bold text-[#1E73BE] hover:underline">
+            Explore all 8 core features →
+          </Link>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-5">
@@ -208,7 +259,7 @@ export default function Home() {
             {
               icon: Mic,
               title: "Multilingual Voice & Text",
-              desc: "Report emergencies in English, Hindi, or Marathi using real browser audio recording, text, and photo evidence.",
+              desc: "Report emergencies in English, Hindi, or Marathi using browser voice recording, text, and photo evidence.",
             },
             {
               icon: Cpu,
@@ -218,7 +269,7 @@ export default function Home() {
             {
               icon: MapPin,
               title: "Geospatial Awareness",
-              desc: "Consent-based GPS capture, reverse geocoding, marker clustering, and nearby verified emergency resources.",
+              desc: "Consent-based GPS capture, manual map picker fallback, and nearby verified emergency resources.",
             },
             {
               icon: ShieldCheck,
@@ -229,231 +280,48 @@ export default function Home() {
             const Icon = f.icon;
             return (
               <div key={f.title} className="rqv-card-hover p-6 space-y-3">
-                <div className="w-10 h-10 rounded-xl bg-[#EEF2FF] text-[#5278E8] flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-[#EBF4FC] text-[#1E73BE] flex items-center justify-center">
                   <Icon className="w-5 h-5" />
                 </div>
-                <h3 className="font-bold text-base text-[#172033]">{f.title}</h3>
-                <p className="text-xs text-[#475569] leading-relaxed">{f.desc}</p>
+                <h3 className="font-bold text-base text-[#123B66]">{f.title}</h3>
+                <p className="text-xs text-[#718096] leading-relaxed">{f.desc}</p>
               </div>
             );
           })}
         </div>
       </section>
 
-      {/* HOW IT WORKS */}
-      <section className="bg-white border-y border-[#E5EAF2] py-14">
+      {/* WORKFLOW PREVIEW */}
+      <section className="bg-white border-y border-[#E2E8F0] py-12">
         <div className="max-w-7xl mx-auto px-4 lg:px-6">
-          <div className="mb-10">
-            <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-[#172033]">
-              How ResQVoice AI Works
-            </h2>
-            <p className="text-sm text-[#475569] mt-1">
-              End-to-end human-in-the-loop emergency coordination workflow.
-            </p>
-          </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {[
-              {
-                step: "01",
-                title: "Citizen Reports",
-                desc: "Submit voice, text, images, and GPS coordinates in English, Hindi, or Marathi — or trigger SOS distress.",
-              },
-              {
-                step: "02",
-                title: "Gemini AI Analyzes",
-                desc: "Six agents extract facts, flag duplicates, suggest priority with uncertainty visible, and match nearby resources.",
-              },
-              {
-                step: "03",
-                title: "Command Verifies",
-                desc: "Authorized administrators review evidence, confirm priority, and approve verified responder assignments.",
-              },
-              {
-                step: "04",
-                title: "Responders Execute",
-                desc: "Field responders accept assignments, update En Route / On Scene / Resolved progress in real time.",
-              },
-            ].map((s) => (
-              <div key={s.step} className="p-5 rounded-2xl bg-[#F8FAFC] border border-[#E5EAF2] space-y-2">
-                <span className="text-xs font-extrabold text-[#5278E8] bg-[#EEF2FF] px-2.5 py-1 rounded-full">
-                  STEP {s.step}
-                </span>
-                <h3 className="font-bold text-base text-[#172033] pt-1">{s.title}</h3>
-                <p className="text-xs text-[#475569] leading-relaxed">{s.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* THREE USER PORTALS */}
-      <section className="max-w-7xl mx-auto px-4 lg:px-6 py-14">
-        <div className="mb-8">
-          <h2 className="font-display font-extrabold text-2xl sm:text-3xl text-[#172033]">
-            Three Connected User Portals
-          </h2>
-          <p className="text-sm text-[#475569] mt-1">
-            Role-based access control enforced on FastAPI and PostgreSQL.
-          </p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {[
-            {
-              title: "Citizen Portal",
-              badge: "PUBLIC & CITIZENS",
-              color: "text-[#5278E8] bg-[#EEF2FF]",
-              points: [
-                "Multilingual voice, text & photo reporting",
-                "Consent-based GPS coordinate capture",
-                "Track unique incident IDs (RQV-2026-XXXX)",
-                "Dedicated SOS Distress & 112 reminder",
-              ],
-              cta: "Open Citizen Portal",
-              to: "/citizen",
-            },
-            {
-              title: "Admin / Command Centre",
-              badge: "SUPERVISED COMMAND",
-              color: "text-[#E92335] bg-[#FEF2F2]",
-              points: [
-                "Live KPIs, Recharts analytics & GIS map",
-                "Verify, reject, or request missing info",
-                "Review AI priority & duplicate flags",
-                "Approve responder assignments & audit logs",
-              ],
-              cta: "Open Command Centre",
-              to: "/admin",
-            },
-            {
-              title: "Responder Portal",
-              badge: "FIELD UNITS",
-              color: "text-[#20A477] bg-[#ECFDF5]",
-              points: [
-                "View authorized admin-approved assignments",
-                "Accept or decline with documented reason",
-                "Update En Route, On Scene & Resolved status",
-                "Real-time WebSocket notifications",
-              ],
-              cta: "Open Responder Portal",
-              to: "/responder",
-            },
-          ].map((p) => (
-            <div key={p.title} className="rqv-card p-6 flex flex-col justify-between space-y-5">
-              <div className="space-y-3">
-                <span className={`inline-block text-[10px] font-bold px-2.5 py-1 rounded-full ${p.color}`}>
-                  {p.badge}
-                </span>
-                <h3 className="font-bold text-lg text-[#172033]">{p.title}</h3>
-                <ul className="space-y-2">
-                  {p.points.map((pt) => (
-                    <li key={pt} className="flex items-start gap-2 text-xs text-[#475569]">
-                      <CheckCircle2 className="w-4 h-4 text-[#20A477] shrink-0 mt-0.5" />
-                      <span>{pt}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <Link to={p.to} className="rqv-btn-outline w-full">
-                {p.cta}
-              </Link>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* AI AGENT ARCHITECTURE + PREPAREDNESS + LIVE COMMUNITY STATS */}
-      <section className="bg-white border-t border-[#E5EAF2] py-14">
-        <div className="max-w-7xl mx-auto px-4 lg:px-6 space-y-12">
-          <div>
-            <div className="flex flex-wrap items-center justify-between gap-4 mb-6">
-              <div>
-                <h2 className="font-display font-extrabold text-2xl text-[#172033]">
-                  Six-Agent Gemini AI Architecture
-                </h2>
-                <p className="text-xs text-[#475569] mt-1">
-                  Server-side Pydantic-validated intelligence with deterministic safety guardrails.
-                </p>
-              </div>
-              <Link to="/about" className="text-xs font-bold text-[#5278E8] hover:underline">
-                View Responsible AI Policy →
-              </Link>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {[
-                ["1. Reporting Agent", "Processes English, Hindi & Marathi text, audio & images; identifies missing info."],
-                ["2. Classification Agent", "Extracts structured category, hazards, people affected & location clues as JSON."],
-                ["3. Priority Assistant", "Combines deterministic life-safety rules with Gemini reasoning & confidence."],
-                ["4. Location Agent", "Validates coordinates, assesses completeness & reverse-geocodes via Nominatim."],
-                ["5. Resource Agent", "Matches verified hospitals, fire brigades & shelters with traceable source dates."],
-                ["6. Coordination Agent", "Drafts responder & action recommendations for mandatory human approval."],
-              ].map(([name, desc]) => (
-                <div key={name} className="p-4 rounded-xl bg-[#EFF6FF]/60 border border-[#60A5FA]/30">
-                  <div className="text-xs font-bold text-[#5278E8]">{name}</div>
-                  <p className="text-xs text-[#475569] mt-1 leading-relaxed">{desc}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Preparedness */}
-            <div className="rqv-card p-6 space-y-4">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#20A477]">
-                <Shield className="w-4 h-4" /> EMERGENCY PREPAREDNESS
-              </div>
-              <h3 className="font-display font-bold text-xl text-[#172033]">
-                NDMA-Aligned Before, During & After Action Guides
-              </h3>
-              <p className="text-xs text-[#475569] leading-relaxed">
-                Explore structured survival checklists for Earthquake, Flood, Cyclone, Fire,
-                Landslide, Lightning, Extreme Heat, Heavy Rain, and 72-Hour Emergency Kits.
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+            <div>
+              <h2 className="font-display font-extrabold text-2xl text-[#123B66]">
+                7-Stage Human-Supervised Response Pipeline
+              </h2>
+              <p className="text-xs text-[#718096] mt-1">
+                From citizen report submission to verified closure with full audit traceability.
               </p>
-              <div className="flex flex-wrap gap-2">
-                <Link to="/safety-guide" className="rqv-btn-primary !text-xs">
-                  Open Safety Guide
-                </Link>
-                <Link to="/resources" className="rqv-btn-outline !text-xs">
-                  Find Verified Resources
-                </Link>
-              </div>
             </div>
-
-            {/* Live Database Impact */}
-            <div className="rqv-card p-6 space-y-4">
-              <div className="flex items-center gap-2 text-xs font-bold text-[#5278E8]">
-                <Globe className="w-4 h-4" /> LIVE DATABASE METRICS
-              </div>
-              <h3 className="font-display font-bold text-xl text-[#172033]">
-                Real-Time Operational Snapshot
-              </h3>
-              <div className="grid grid-cols-3 gap-3">
-                <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E5EAF2]">
-                  <div className="text-[11px] font-semibold text-[#475569]">Logged Incidents</div>
-                  <div className="text-2xl font-extrabold text-[#172033] mt-1">
-                    {analytics ? analytics.kpis.total_incidents : "—"}
-                  </div>
+            <Link to="/how-it-works" className="rqv-btn-outline !py-2 !px-4 !text-xs">
+              View Full Workflow Diagram
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-3">
+            {["1. REPORT", "2. UNDERSTAND", "3. STRUCTURE", "4. VERIFY", "5. REVIEW", "6. COORDINATE", "7. TRACK"].map(
+              (stage, i) => (
+                <div
+                  key={stage}
+                  className={`p-3.5 rounded-xl border text-center ${
+                    i === 3 || i === 4
+                      ? "bg-[#EBF4FC] border-[#1E73BE]/40"
+                      : "bg-[#F4F8FC] border-[#E2E8F0]"
+                  }`}
+                >
+                  <div className="text-xs font-extrabold text-[#123B66]">{stage}</div>
                 </div>
-                <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E5EAF2]">
-                  <div className="text-[11px] font-semibold text-[#475569]">Verified Units</div>
-                  <div className="text-2xl font-extrabold text-[#5278E8] mt-1">
-                    {analytics ? analytics.kpis.verified_responders_total : "—"}
-                  </div>
-                </div>
-                <div className="p-3 rounded-xl bg-[#F8FAFC] border border-[#E5EAF2]">
-                  <div className="text-[11px] font-semibold text-[#475569]">Resolved</div>
-                  <div className="text-2xl font-extrabold text-[#20A477] mt-1">
-                    {analytics ? analytics.kpis.resolved_incidents : "—"}
-                  </div>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 text-[11px] text-[#475569]">
-                <Languages className="w-3.5 h-3.5 text-[#5278E8]" />
-                <span>Supports English, Hindi (हिन्दी), and Marathi (मराठी)</span>
-                <Users className="w-3.5 h-3.5 text-[#20A477] ml-2" />
-                <span>3 Role-Isolated Portals</span>
-              </div>
-            </div>
+              )
+            )}
           </div>
         </div>
       </section>
