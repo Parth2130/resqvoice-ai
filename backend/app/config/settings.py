@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     DEBUG: bool = True
     SECRET_KEY: str = "dev-insecure-change-me-in-production-min-32-chars"
     ALLOWED_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+    ALLOWED_ORIGIN_REGEX: str = ""
 
     # Database
     DATABASE_URL: str = f"sqlite:///{(BASE_DIR / 'resqvoice_dev.db').as_posix()}"
@@ -61,8 +62,17 @@ class Settings(BaseSettings):
         return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
 
     @property
+    def sqlalchemy_database_url(self) -> str:
+        url = (self.DATABASE_URL or "").strip()
+        if url.startswith("postgres://"):
+            return "postgresql+psycopg://" + url[len("postgres://"):]
+        if url.startswith("postgresql://") and not url.startswith("postgresql+"):
+            return "postgresql+psycopg://" + url[len("postgresql://"):]
+        return url
+
+    @property
     def is_postgres(self) -> bool:
-        return self.DATABASE_URL.startswith("postgresql")
+        return self.sqlalchemy_database_url.startswith("postgresql")
 
     @property
     def is_gemini_configured(self) -> bool:

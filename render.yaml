@@ -1,20 +1,77 @@
+databases:
+  - name: resqvoice-ai-db
+    databaseName: resqvoice
+    user: resqvoice
+    plan: free
+
 services:
+  # 1. FastAPI Backend + WebSockets
   - type: web
     name: resqvoice-ai-backend
     runtime: python
+    plan: free
     rootDir: backend
     buildCommand: pip install -r requirements.txt
     startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
     envVars:
       - key: ENVIRONMENT
         value: production
+      - key: DEBUG
+        value: "false"
       - key: ALLOW_DEV_LOCAL_AUTH
         value: "false"
+      - key: SECRET_KEY
+        generateValue: true
       - key: DATABASE_URL
+        fromDatabase:
+          name: resqvoice-ai-db
+          property: connectionString
+      - key: GEMINI_MODEL
+        value: gemini-4-hydrogen
+      - key: DEMO_AI_FALLBACK_ENABLED
+        value: "true"
+      - key: ALLOWED_ORIGIN_REGEX
+        value: "https://resqvoice-ai.*\\.onrender\\.com"
+      - key: ALLOWED_ORIGINS
         sync: false
       - key: GEMINI_API_KEY
         sync: false
+      - key: FIREBASE_PROJECT_ID
+        sync: false
       - key: FIREBASE_CREDENTIALS_JSON
         sync: false
-      - key: ALLOWED_ORIGINS
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+
+  # 2. React + Vite Static Site Frontend (Deployed on Render)
+  - type: web
+    name: resqvoice-ai-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE_URL
+        fromService:
+          type: web
+          name: resqvoice-ai-backend
+          envVarKey: RENDER_EXTERNAL_URL
+      - key: VITE_FIREBASE_API_KEY
+        sync: false
+      - key: VITE_FIREBASE_AUTH_DOMAIN
+        sync: false
+      - key: VITE_FIREBASE_PROJECT_ID
+        sync: false
+      - key: VITE_FIREBASE_STORAGE_BUCKET
+        sync: false
+      - key: VITE_FIREBASE_MESSAGING_SENDER_ID
+        sync: false
+      - key: VITE_FIREBASE_APP_ID
         sync: false
