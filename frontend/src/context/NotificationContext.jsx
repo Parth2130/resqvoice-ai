@@ -12,6 +12,7 @@ export function NotificationProvider({ children }) {
   const [lastEvent, setLastEvent] = useState(null);
   const wsRef = useRef(null);
   const reconnectTimer = useRef(null);
+  const failCountRef = useRef(0);
 
   const loadNotifications = useCallback(async () => {
     if (!user) {
@@ -32,6 +33,15 @@ export function NotificationProvider({ children }) {
     loadNotifications();
   }, [loadNotifications]);
 
+  // Fallback polling when WebSockets are unavailable (e.g. serverless hosts like Vercel)
+  useEffect(() => {
+    if (!user || wsConnected) return;
+    const poll = setInterval(() => {
+      loadNotifications();
+    }, 15000);
+    return () => clearInterval(poll);
+  }, [user, wsConnected, loadNotifications]);
+
   useEffect(() => {
     if (!user) {
       if (wsRef.current) {
@@ -39,40 +49,47 @@ export function NotificationProvider({ children }) {
         wsRef.current = null;
       }
       setWsConnected(false);
+      failCountRef.current = 0;
       return;
     }
 
     let cancelled = false;
     const connect = () => {
       const token = localStorage.getItem("rqv_token");
-      if (!token || cancelled) return;
+      if (!token || cancelled || !WS_BASE_URL || failCountRef.current >= 2) return;
 
-      const ws = new WebSocket(`${WS_BASE_URL}/ws/notifications?token=${encodeURIComponent(token)}`);
-      wsRef.current = ws;
+      try {
+        const ws = new WebSocket(`${WS_BASE_URL}/ws/notifications?token=${encodeURIComponent(token)}`);
+        wsRef.current = ws;
 
-      ws.onopen = () => {
-        setWsConnected(true);
-      };
+        ws.onopen = () => {
+          failCountRef.current = 0;
+          setWsConnected(true);
+        };
 
-      ws.onmessage = (evt) => {
-        try {
-          const payload = JSON.parse(evt.data);
-          if (payload.type === "notification") {
-            setNotifications((prev) => [payload, ...prev]);
-            setUnreadCount((c) => c + 1);
-            setLastEvent(payload);
+        ws.onmessage = (evt) => {
+          try {
+            const payload = JSON.parse(evt.data);
+            if (payload.type === "notification") {
+              setNotifications((prev) => [payload, ...prev]);
+              setUnreadCount((c) => c + 1);
+              setLastEvent(payload);
+            }
+          } catch {
+            // ignore pong
           }
-        } catch {
-          // ignore pong
-        }
-      };
+        };
 
-      ws.onclose = () => {
+        ws.onclose = () => {
+          setWsConnected(false);
+          failCountRef.current += 1;
+          if (!cancelled && failCountRef.current < 2) {
+            reconnectTimer.current = setTimeout(connect, 4000);
+          }
+        };
+      } catch {
         setWsConnected(false);
-        if (!cancelled) {
-          reconnectTimer.current = setTimeout(connect, 4000);
-        }
-      };
+      }
     };
 
     connect();
@@ -104,7 +121,16 @@ export function NotificationProvider({ children }) {
 
   return (
     <NotificationContext.Provider
-      value={{ notifications, unreadCount, wsConnected, lastEvent, loadNotifications, markRead, markAllRead }}
+      value={{
+        notifications,
+        unreadCount,
+        wsConnected,
+        lastEvent,
+        refresh: loadNotifications,
+        loadNotifications,
+        markRead,
+        markAllRead,
+      }}
     >
       {children}
     </NotificationContext.Provider>

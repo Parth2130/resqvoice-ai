@@ -55,7 +55,22 @@ The root [render.yaml](../render.yaml) provisions **all three components on Rend
    - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` (optional for cloud media bucket)
 4. Click **Apply** — Render will build the PostgreSQL database, backend API, and frontend static site automatically.
 
-## 6. Production Security Checklist
+## 6. Deploy Whole Application on Vercel (Single Project)
+
+The root [vercel.json](../vercel.json), [api/index.py](../api/index.py), and [requirements.txt](../requirements.txt) allow deploying both the React frontend and FastAPI REST API in a single Vercel project:
+
+1. Import `Parth2130/resqvoice-ai` in Vercel (`https://vercel.com/new`) with **Root Directory** set to `.` (repository root).
+2. Add Environment Variables in Vercel Project Settings:
+   - `DATABASE_URL` = External PostgreSQL URL (Supabase/Neon, `?sslmode=require`)
+   - `SECRET_KEY` = Random 32+ character secret
+   - `ENVIRONMENT` = `production` (or `development` + `ALLOW_DEV_LOCAL_AUTH=true` for demo auth testing)
+   - `DEMO_AI_FALLBACK_ENABLED` = `true`
+   - `GEMINI_MODEL` = `gemini-4-hydrogen`
+   - `GEMINI_API_KEY` = *(optional for live Gemini analysis)*
+   - `SUPABASE_URL` & `SUPABASE_SERVICE_ROLE_KEY` = *(recommended for persistent media uploads)*
+3. Note: Vercel Serverless Functions do not support persistent WebSockets; the frontend automatically falls back to 15-second REST polling for notifications when WebSockets are unavailable.
+
+## 7. Production Security Checklist
 
 1. Set `ENVIRONMENT=production` and `ALLOW_DEV_LOCAL_AUTH=false`.
 2. Configure `DATABASE_URL` with SSL (`?sslmode=require`) when using external Supabase PostgreSQL (Render Postgres is auto-linked via `fromDatabase`).

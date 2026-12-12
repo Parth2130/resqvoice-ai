@@ -1,11 +1,16 @@
 import axios from "axios";
 
 export const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+  import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.DEV ? "http://127.0.0.1:8000" : "");
 
 export const WS_BASE_URL =
   import.meta.env.VITE_WS_BASE_URL ||
-  API_BASE_URL.replace(/^http/, "ws");
+  (API_BASE_URL
+    ? API_BASE_URL.replace(/^http/, "ws")
+    : typeof window !== "undefined"
+    ? window.location.origin.replace(/^http/, "ws")
+    : "");
 
 const api = axios.create({
   baseURL: API_BASE_URL,

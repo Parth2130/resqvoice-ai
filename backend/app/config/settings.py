@@ -1,10 +1,14 @@
 from functools import lru_cache
+import os
 from pathlib import Path
 from typing import List
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 BASE_DIR = Path(__file__).resolve().parents[2]
+IS_VERCEL = bool(os.environ.get("VERCEL"))
+DEFAULT_SQLITE_PATH = "/tmp/resqvoice_dev.db" if IS_VERCEL else (BASE_DIR / "resqvoice_dev.db").as_posix()
+DEFAULT_UPLOAD_DIR = "/tmp/resqvoice_uploads" if IS_VERCEL else str(BASE_DIR / "uploads")
 
 
 class Settings(BaseSettings):
@@ -23,7 +27,7 @@ class Settings(BaseSettings):
     ALLOWED_ORIGIN_REGEX: str = ""
 
     # Database
-    DATABASE_URL: str = f"sqlite:///{(BASE_DIR / 'resqvoice_dev.db').as_posix()}"
+    DATABASE_URL: str = f"sqlite:///{DEFAULT_SQLITE_PATH}"
     SUPABASE_URL: str = ""
     SUPABASE_ANON_KEY: str = ""
     SUPABASE_SERVICE_ROLE_KEY: str = ""
@@ -51,7 +55,7 @@ class Settings(BaseSettings):
     MAX_UPLOAD_FILES: int = 4
     MAX_IMAGE_SIZE_MB: int = 5
     MAX_AUDIO_SIZE_MB: int = 15
-    UPLOAD_DIR: str = str(BASE_DIR / "uploads")
+    UPLOAD_DIR: str = DEFAULT_UPLOAD_DIR
 
     # Rate limits (requests per window)
     SOS_RATE_LIMIT_SECONDS: int = 60
