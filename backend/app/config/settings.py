@@ -1,0 +1,89 @@
+from functools import lru_cache
+from pathlib import Path
+from typing import List
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+BASE_DIR = Path(__file__).resolve().parents[2]
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=str(BASE_DIR / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    APP_NAME: str = "ResQVoice AI"
+    APP_TAGLINE: str = "Detect Faster. Respond Smarter. Save Lives."
+    ENVIRONMENT: str = "development"
+    DEBUG: bool = True
+    SECRET_KEY: str = "dev-insecure-change-me-in-production-min-32-chars"
+    ALLOWED_ORIGINS: str = "http://localhost:5173,http://127.0.0.1:5173"
+
+    # Database
+    DATABASE_URL: str = f"sqlite:///{(BASE_DIR / 'resqvoice_dev.db').as_posix()}"
+    SUPABASE_URL: str = ""
+    SUPABASE_ANON_KEY: str = ""
+    SUPABASE_SERVICE_ROLE_KEY: str = ""
+    SUPABASE_STORAGE_BUCKET: str = "incident-media"
+
+    # Gemini AI
+    GEMINI_API_KEY: str = ""
+    GEMINI_MODEL: str = "gemini-2.5-flash"
+
+    # Firebase Auth & FCM
+    FIREBASE_PROJECT_ID: str = ""
+    FIREBASE_CREDENTIALS_PATH: str = ""
+    FIREBASE_CREDENTIALS_JSON: str = ""
+
+    # Local dev auth fallback (ONLY allowed in non-production when explicitly true)
+    ALLOW_DEV_LOCAL_AUTH: bool = True
+
+    # Location & Geocoding
+    ENABLE_NOMINATIM_GEOCODING: bool = True
+    GEOCODING_USER_AGENT: str = "ResQVoiceAI/1.0"
+
+    # Media Upload Limits
+    MAX_UPLOAD_FILES: int = 4
+    MAX_IMAGE_SIZE_MB: int = 5
+    MAX_AUDIO_SIZE_MB: int = 15
+    UPLOAD_DIR: str = str(BASE_DIR / "uploads")
+
+    # Rate limits (requests per window)
+    SOS_RATE_LIMIT_SECONDS: int = 60
+    REPORT_RATE_LIMIT_PER_MIN: int = 10
+
+    @property
+    def cors_origins(self) -> List[str]:
+        return [o.strip() for o in self.ALLOWED_ORIGINS.split(",") if o.strip()]
+
+    @property
+    def is_postgres(self) -> bool:
+        return self.DATABASE_URL.startswith("postgresql")
+
+    @property
+    def is_gemini_configured(self) -> bool:
+        return bool(self.GEMINI_API_KEY and self.GEMINI_API_KEY.strip())
+
+    @property
+    def is_firebase_configured(self) -> bool:
+        return bool(
+            self.FIREBASE_CREDENTIALS_PATH.strip()
+            or self.FIREBASE_CREDENTIALS_JSON.strip()
+        )
+
+    @property
+    def is_supabase_storage_configured(self) -> bool:
+        return bool(
+            self.SUPABASE_URL.strip() and self.SUPABASE_SERVICE_ROLE_KEY.strip()
+        )
+
+    @property
+    def dev_local_auth_enabled(self) -> bool:
+        return self.ENVIRONMENT.lower() != "production" and self.ALLOW_DEV_LOCAL_AUTH
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
